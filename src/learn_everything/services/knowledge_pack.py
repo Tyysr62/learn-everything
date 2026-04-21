@@ -12,6 +12,8 @@ def _read_dependencies(root: Path, dependency_files: list[str]) -> list[str]:
                 line.strip()
                 for line in (root / filename).read_text(encoding="utf-8").splitlines()
                 if line.strip()
+                and not line.lstrip().startswith("#")
+                and not line.lstrip().startswith("-")
             )
     return values or dependency_files
 
