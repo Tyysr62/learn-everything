@@ -56,7 +56,7 @@ def test_scan_repository_respects_hidden_excludes_for_files_and_entrypoints(
 
     report = scan_repository(
         repo_path,
-        exclude=[".github/workflows", "excluded"],
+        exclude=["./.github/workflows", "./excluded"],
         max_files=50,
     )
 
