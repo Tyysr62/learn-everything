@@ -69,6 +69,8 @@
 - [ ] **Step 1: Write the failing smoke test**
 
 ```python
+from typing import Annotated
+
 from typer.testing import CliRunner
 
 from learn_everything.cli import app
@@ -79,6 +81,13 @@ def test_generate_command_shows_missing_source_error() -> None:
     result = runner.invoke(app, ["generate"])
     assert result.exit_code != 0
     assert "Missing argument 'SOURCE'" in result.stdout
+
+
+def test_generate_command_accepts_positional_source() -> None:
+    runner = CliRunner()
+    result = runner.invoke(app, ["generate", "./repo"])
+    assert result.exit_code == 0
+    assert "generate:repo" in result.stdout
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -139,6 +148,7 @@ __all__ = []
 
 ```python
 from pathlib import Path
+from typing import Annotated
 
 import typer
 
@@ -151,7 +161,7 @@ def _root() -> None:
 
 
 @app.command()
-def generate(source: Path | None = None) -> None:
+def generate(source: Annotated[Path | None, typer.Argument()] = None) -> None:
     if source is None:
         typer.echo("Missing argument 'SOURCE'")
         raise typer.Exit(code=2)
