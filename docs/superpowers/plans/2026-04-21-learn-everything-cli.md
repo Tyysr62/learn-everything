@@ -285,7 +285,9 @@ def load_settings(
         "resume": resume or data.get("resume", False),
         "verbose": verbose or data.get("verbose", False),
     }
-    return Settings.model_validate(merged)
+    if hasattr(Settings, "model_validate"):
+        return Settings.model_validate(merged)
+    return Settings(**merged)
 ```
 
 ```python
