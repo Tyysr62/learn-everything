@@ -569,7 +569,7 @@ def test_scan_repository_respects_hidden_excludes_for_files_and_entrypoints(
 
     report = scan_repository(
         repo_path,
-        exclude=[".github/workflows", "excluded"],
+        exclude=["./.github/workflows", "./excluded"],
         max_files=50,
     )
 
@@ -646,7 +646,10 @@ def _should_skip(path: Path, exclude: list[str]) -> bool:
     if path_str == ".":
         path_str = ""
     for raw_pattern in exclude:
-        pattern = raw_pattern.replace("\\", "/").strip("/")
+        pattern = raw_pattern.replace("\\", "/")
+        if pattern.startswith("./"):
+            pattern = pattern[2:]
+        pattern = pattern.strip("/")
         if not pattern:
             continue
         if "/" in pattern:
@@ -663,8 +666,13 @@ def _detect_project_type(root: Path) -> str:
     return "unknown"
 
 
-def _find_entrypoints(root: Path, exclude: list[str]) -> list[str]:
-    candidates: list[str] = []
+def _is_entrypoint(path: Path) -> bool:
+    return path.name in {"main.py", "__main__.py", "app.py"}
+
+
+def scan_repository(root: Path, exclude: list[str], max_files: int) -> dict:
+    files: list[FileRecord] = []
+    entrypoints: list[str] = []
     for current_root, dirnames, filenames in os.walk(root):
         current_root_path = Path(current_root)
         relative_root = current_root_path.relative_to(root)
@@ -677,26 +685,9 @@ def _find_entrypoints(root: Path, exclude: list[str]) -> list[str]:
             relative_path = relative_root / filename
             if _should_skip(relative_path, exclude):
                 continue
-            if filename in {"main.py", "__main__.py", "app.py"}:
-                candidates.append(relative_path.as_posix())
-    return candidates
-
-
-def scan_repository(root: Path, exclude: list[str], max_files: int) -> dict:
-    files: list[FileRecord] = []
-    for current_root, dirnames, filenames in os.walk(root):
-        current_root_path = Path(current_root)
-        relative_root = current_root_path.relative_to(root)
-        dirnames[:] = sorted(
-            directory
-            for directory in dirnames
-            if not _should_skip(relative_root / directory, exclude)
-        )
-        for filename in sorted(filenames):
+            if _is_entrypoint(relative_path):
+                entrypoints.append(relative_path.as_posix())
             if len(files) >= max_files:
-                break
-            relative_path = relative_root / filename
-            if _should_skip(relative_path, exclude):
                 continue
             suffix = relative_path.suffix.lower()
             if suffix not in SOURCE_SUFFIXES:
@@ -709,8 +700,6 @@ def scan_repository(root: Path, exclude: list[str], max_files: int) -> dict:
                     is_test=any(part.startswith("test") for part in relative_path.parts),
                 )
             )
-        if len(files) >= max_files:
-            break
 
     dependency_files = [
         item
@@ -720,7 +709,7 @@ def scan_repository(root: Path, exclude: list[str], max_files: int) -> dict:
     return {
         "project_type": _detect_project_type(root),
         "dependencies": dependency_files,
-        "entrypoints": _find_entrypoints(root, exclude),
+        "entrypoints": entrypoints,
         "files": files,
     }
 ```
