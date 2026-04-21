@@ -33,20 +33,20 @@ def load_settings(
     include: list[str] | None = None,
     exclude: list[str] | None = None,
     max_files: int | None = None,
-    resume: bool = False,
-    verbose: bool = False,
+    resume: bool | None = None,
+    verbose: bool | None = None,
 ) -> Settings:
     data = _read_toml(config_file)
     merged = {
-        "provider": provider or data.get("provider", "openai"),
-        "model": model or data.get("model", "gpt-5"),
-        "language": language or data.get("language", "zh-CN"),
-        "output_dir": output_dir or Path(data.get("output_dir", "output")),
-        "include": include or data.get("include", []),
-        "exclude": exclude or data.get("exclude", [".git", ".venv", "__pycache__"]),
-        "max_files": max_files or data.get("max_files", 1200),
-        "resume": resume or data.get("resume", False),
-        "verbose": verbose or data.get("verbose", False),
+        "provider": provider if provider is not None else data.get("provider", "openai"),
+        "model": model if model is not None else data.get("model", "gpt-5"),
+        "language": language if language is not None else data.get("language", "zh-CN"),
+        "output_dir": output_dir if output_dir is not None else Path(data.get("output_dir", "output")),
+        "include": include if include is not None else data.get("include", []),
+        "exclude": exclude if exclude is not None else data.get("exclude", [".git", ".venv", "__pycache__"]),
+        "max_files": max_files if max_files is not None else data.get("max_files", 1200),
+        "resume": resume if resume is not None else data.get("resume", False),
+        "verbose": verbose if verbose is not None else data.get("verbose", False),
     }
     if hasattr(Settings, "model_validate"):
         return Settings.model_validate(merged)
