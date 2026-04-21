@@ -21,3 +21,23 @@ def test_scan_repository_respects_zero_max_files() -> None:
     report = scan_repository(repo_path, exclude=[".git"], max_files=0)
 
     assert report["files"] == []
+
+
+def test_scan_repository_skips_nested_directories_and_detects_extra_entrypoints(
+    tmp_path: Path,
+) -> None:
+    repo_path = tmp_path / "repo"
+    (repo_path / "app" / "services").mkdir(parents=True)
+    (repo_path / "tests").mkdir(parents=True)
+    (repo_path / "requirements.txt").write_text("fastapi==0.115.0\n", encoding="utf-8")
+    (repo_path / "app.py").write_text("print('hello')\n", encoding="utf-8")
+    (repo_path / "__main__.py").write_text("print('main')\n", encoding="utf-8")
+    (repo_path / "app" / "services" / "hidden.py").write_text("print('skip')\n", encoding="utf-8")
+    (repo_path / "tests" / "test_api.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
+
+    report = scan_repository(repo_path, exclude=["app/services"], max_files=50)
+
+    assert "app/services/hidden.py" not in [item.path for item in report["files"]]
+    assert "app.py" in report["entrypoints"]
+    assert "__main__.py" in report["entrypoints"]
+    assert any(item.path == "tests/test_api.py" and item.is_test for item in report["files"])
