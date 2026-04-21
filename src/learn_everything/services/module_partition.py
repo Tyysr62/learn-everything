@@ -26,7 +26,7 @@ def partition_modules(files: list[FileRecord]) -> list[ModuleRecord]:
                     {
                         "/".join(item.path.split("/")[:-1])
                         if len(item.path.split("/")) >= 2
-                        else item.path.split("/")[0]
+                        else ""
                         for item in records
                     }
                 ),
