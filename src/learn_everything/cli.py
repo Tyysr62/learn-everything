@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Annotated
 
 import typer
 
@@ -11,7 +12,7 @@ def _root() -> None:
 
 
 @app.command()
-def generate(source: Path | None = None) -> None:
+def generate(source: Annotated[Path | None, typer.Argument()] = None) -> None:
     if source is None:
         typer.echo("Missing argument 'SOURCE'")
         raise typer.Exit(code=2)
