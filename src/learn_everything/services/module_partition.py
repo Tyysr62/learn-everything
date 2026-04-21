@@ -9,8 +9,10 @@ def partition_modules(files: list[FileRecord]) -> list[ModuleRecord]:
         if record.is_test:
             continue
         parts = record.path.split("/")
-        if len(parts) >= 2:
+        if len(parts) >= 3:
             group_name = "-".join(parts[:2])
+        elif len(parts) == 2:
+            group_name = parts[0]
         else:
             group_name = parts[0].replace(".", "-")
         grouped[group_name].append(record)
@@ -22,7 +24,7 @@ def partition_modules(files: list[FileRecord]) -> list[ModuleRecord]:
                 name=name,
                 root_paths=sorted(
                     {
-                        "/".join(item.path.split("/")[:2])
+                        "/".join(item.path.split("/")[:-1])
                         if len(item.path.split("/")) >= 2
                         else item.path.split("/")[0]
                         for item in records

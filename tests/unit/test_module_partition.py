@@ -14,6 +14,7 @@ def test_build_knowledge_pack_groups_service_module() -> None:
 
     assert pack.entrypoints == ["app/main.py"]
     assert "fastapi==0.115.0" in pack.dependencies
+    assert "app" in [module.name for module in pack.modules]
     assert any(module.name == "app-services" for module in pack.modules)
     service_module = next(module for module in pack.modules if module.name == "app-services")
     assert service_module.root_paths == ["app/services"]
@@ -76,3 +77,22 @@ def test_build_knowledge_pack_returns_empty_dependencies_when_requirements_has_n
     pack = build_knowledge_pack(source=source, root=repo_path, scan_report=scan_report)
 
     assert pack.dependencies == []
+
+
+def test_build_knowledge_pack_preserves_non_requirements_dependency_files(
+    tmp_path: Path,
+) -> None:
+    repo_path = tmp_path / "repo"
+    repo_path.mkdir()
+    (repo_path / "requirements.txt").write_text("fastapi==0.115.0\n", encoding="utf-8")
+    source = SourceRef(original=str(repo_path), kind="local", local_path=repo_path)
+    scan_report = {
+        "project_type": "python-application",
+        "entrypoints": [],
+        "dependencies": ["requirements.txt", "package.json"],
+        "files": [],
+    }
+
+    pack = build_knowledge_pack(source=source, root=repo_path, scan_report=scan_report)
+
+    assert pack.dependencies == ["fastapi==0.115.0", "package.json"]
