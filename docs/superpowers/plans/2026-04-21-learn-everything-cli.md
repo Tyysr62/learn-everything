@@ -396,6 +396,18 @@ def test_resolve_source_for_local_path(tmp_path: Path) -> None:
     assert source.local_path == project_dir
 
 
+def test_resolve_source_rejects_local_file_path(tmp_path: Path) -> None:
+    file_path = tmp_path / "README.md"
+    file_path.write_text("hello", encoding="utf-8")
+
+    try:
+        resolve_source(str(file_path), tmp_path / "workspace")
+    except ValueError as exc:
+        assert "directory" in str(exc)
+    else:
+        raise AssertionError("Expected ValueError")
+
+
 def test_resolve_source_rejects_non_github_urls(tmp_path: Path) -> None:
     try:
         resolve_source("https://example.com/project.zip", tmp_path / "workspace")
@@ -403,6 +415,31 @@ def test_resolve_source_rejects_non_github_urls(tmp_path: Path) -> None:
         assert "Unsupported source" in str(exc)
     else:
         raise AssertionError("Expected ValueError")
+
+
+def test_resolve_source_clones_github_repo_into_unique_directory(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    clone_targets: list[Path] = []
+
+    def fake_run(cmd: list[str], check: bool, capture_output: bool, text: bool) -> None:
+        target = Path(cmd[-1])
+        target.mkdir(parents=True, exist_ok=False)
+        clone_targets.append(target)
+
+    monkeypatch.setattr(
+        "learn_everything.services.source_loader.subprocess.run",
+        fake_run,
+    )
+
+    first = resolve_source("https://github.com/example/repo", tmp_path / "workspace")
+    second = resolve_source("https://github.com/example/repo", tmp_path / "workspace")
+
+    assert first.kind == "github"
+    assert second.kind == "github"
+    assert first.local_path != second.local_path
+    assert len(clone_targets) == 2
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -413,8 +450,8 @@ Expected: FAIL with `ModuleNotFoundError: No module named 'learn_everything.serv
 - [ ] **Step 3: Write minimal source loading implementation**
 
 ```python
-import shutil
 import subprocess
+import uuid
 from pathlib import Path
 
 from learn_everything.models import SourceRef
@@ -425,10 +462,8 @@ def _is_github_url(value: str) -> bool:
 
 
 def _clone_repo(url: str, workspace_dir: Path) -> Path:
-    target = workspace_dir / "repo"
-    if target.exists():
-        shutil.rmtree(target)
     workspace_dir.mkdir(parents=True, exist_ok=True)
+    target = workspace_dir / f"repo-{uuid.uuid4().hex}"
     subprocess.run(
         ["git", "clone", "--depth", "1", url, str(target)],
         check=True,
@@ -441,6 +476,8 @@ def _clone_repo(url: str, workspace_dir: Path) -> Path:
 def resolve_source(source: str, workspace_dir: Path) -> SourceRef:
     candidate = Path(source)
     if candidate.exists():
+        if not candidate.is_dir():
+            raise ValueError(f"Local source must be a directory: {source}")
         return SourceRef(original=source, kind="local", local_path=candidate.resolve())
     if _is_github_url(source):
         local_path = _clone_repo(source, workspace_dir)
