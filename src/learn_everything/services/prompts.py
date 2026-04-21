@@ -1,3 +1,4 @@
+import re
 from importlib.resources import files
 
 
@@ -10,4 +11,8 @@ def render_prompt(template_name: str, context: dict[str, object]) -> str:
     rendered = template
     for key, value in context.items():
         rendered = rendered.replace(f"{{{{ {key} }}}}", str(value))
+    unresolved = re.findall(r"{{\s*([a-zA-Z0-9_]+)\s*}}", rendered)
+    if unresolved:
+        missing = ", ".join(sorted(set(unresolved)))
+        raise ValueError(f"Missing prompt context for: {missing}")
     return rendered
