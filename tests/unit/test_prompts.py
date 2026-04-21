@@ -1,0 +1,10 @@
+from learn_everything.services.prompts import render_prompt
+
+
+def test_render_prompt_includes_context() -> None:
+    prompt = render_prompt(
+        template_name="project_summary.md",
+        context={"project_name": "sample_repo", "project_type": "python-application"},
+    )
+    assert "sample_repo" in prompt
+    assert "python-application" in prompt
