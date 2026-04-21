@@ -15,7 +15,9 @@ def _read_dependencies(root: Path, dependency_files: list[str]) -> list[str]:
                 and not line.lstrip().startswith("#")
                 and not line.lstrip().startswith("-")
             )
-    return values or dependency_files
+    if values:
+        return values
+    return [filename for filename in dependency_files if filename != "requirements.txt"]
 
 
 def build_knowledge_pack(source: SourceRef, root: Path, scan_report: dict) -> ProjectKnowledgePack:
