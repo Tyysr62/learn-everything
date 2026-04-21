@@ -792,6 +792,28 @@ def test_build_knowledge_pack_ignores_test_files_and_filters_requirement_comment
 
     assert [module.name for module in pack.modules] == ["app-services"]
     assert pack.dependencies == ["fastapi==0.115.0", "uvicorn==0.30.0"]
+
+
+def test_build_knowledge_pack_returns_empty_dependencies_when_requirements_has_no_packages(
+    tmp_path: Path,
+) -> None:
+    repo_path = tmp_path / "repo"
+    repo_path.mkdir()
+    (repo_path / "requirements.txt").write_text(
+        "# comment\n-r base.txt\n",
+        encoding="utf-8",
+    )
+    source = SourceRef(original=str(repo_path), kind="local", local_path=repo_path)
+    scan_report = {
+        "project_type": "python-application",
+        "entrypoints": [],
+        "dependencies": ["requirements.txt"],
+        "files": [],
+    }
+
+    pack = build_knowledge_pack(source=source, root=repo_path, scan_report=scan_report)
+
+    assert pack.dependencies == []
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -858,7 +880,9 @@ def _read_dependencies(root: Path, dependency_files: list[str]) -> list[str]:
                 and not line.lstrip().startswith("#")
                 and not line.lstrip().startswith("-")
             )
-    return values or dependency_files
+    if values:
+        return values
+    return [filename for filename in dependency_files if filename != "requirements.txt"]
 
 
 def build_knowledge_pack(source: SourceRef, root: Path, scan_report: dict) -> ProjectKnowledgePack:
