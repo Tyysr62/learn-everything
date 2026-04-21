@@ -225,6 +225,35 @@ exclude = [".git", "node_modules"]
     assert settings.language == "zh-CN"
     assert settings.exclude == [".git", "node_modules"]
     assert settings.output_dir == tmp_path / "docs"
+
+
+def test_load_settings_preserves_falsy_overrides(tmp_path: Path) -> None:
+    config_file = tmp_path / "learn_everything.toml"
+    config_file.write_text(
+        """
+include = ["app"]
+exclude = [".git", "node_modules"]
+max_files = 25
+resume = true
+verbose = true
+        """.strip(),
+        encoding="utf-8",
+    )
+
+    settings = load_settings(
+        config_file=config_file,
+        include=[],
+        exclude=[],
+        max_files=0,
+        resume=False,
+        verbose=False,
+    )
+
+    assert settings.include == []
+    assert settings.exclude == []
+    assert settings.max_files == 0
+    assert settings.resume is False
+    assert settings.verbose is False
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -270,20 +299,20 @@ def load_settings(
     include: list[str] | None = None,
     exclude: list[str] | None = None,
     max_files: int | None = None,
-    resume: bool = False,
-    verbose: bool = False,
+    resume: bool | None = None,
+    verbose: bool | None = None,
 ) -> Settings:
     data = _read_toml(config_file)
     merged = {
-        "provider": provider or data.get("provider", "openai"),
-        "model": model or data.get("model", "gpt-5"),
-        "language": language or data.get("language", "zh-CN"),
-        "output_dir": output_dir or Path(data.get("output_dir", "output")),
-        "include": include or data.get("include", []),
-        "exclude": exclude or data.get("exclude", [".git", ".venv", "__pycache__"]),
-        "max_files": max_files or data.get("max_files", 1200),
-        "resume": resume or data.get("resume", False),
-        "verbose": verbose or data.get("verbose", False),
+        "provider": provider if provider is not None else data.get("provider", "openai"),
+        "model": model if model is not None else data.get("model", "gpt-5"),
+        "language": language if language is not None else data.get("language", "zh-CN"),
+        "output_dir": output_dir if output_dir is not None else Path(data.get("output_dir", "output")),
+        "include": include if include is not None else data.get("include", []),
+        "exclude": exclude if exclude is not None else data.get("exclude", [".git", ".venv", "__pycache__"]),
+        "max_files": max_files if max_files is not None else data.get("max_files", 1200),
+        "resume": resume if resume is not None else data.get("resume", False),
+        "verbose": verbose if verbose is not None else data.get("verbose", False),
     }
     if hasattr(Settings, "model_validate"):
         return Settings.model_validate(merged)
