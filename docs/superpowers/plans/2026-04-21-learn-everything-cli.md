@@ -525,6 +525,15 @@ def test_scan_repository_collects_python_files_and_entrypoints() -> None:
     assert "requirements.txt" in report["dependencies"]
     assert "app/main.py" in report["entrypoints"]
     assert any(item.path == "app/services/user_service.py" for item in report["files"])
+    assert any(item.path == "tests/test_user_service.py" and item.is_test for item in report["files"])
+
+
+def test_scan_repository_respects_zero_max_files() -> None:
+    repo_path = Path("tests/fixtures/sample_repo").resolve()
+
+    report = scan_repository(repo_path, exclude=[".git"], max_files=0)
+
+    assert report["files"] == []
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -610,6 +619,8 @@ def _find_entrypoints(root: Path) -> list[str]:
 def scan_repository(root: Path, exclude: list[str], max_files: int) -> dict:
     files: list[FileRecord] = []
     for path in sorted(root.rglob("*")):
+        if len(files) >= max_files:
+            break
         if not path.is_file():
             continue
         if _should_skip(path.relative_to(root), exclude):
@@ -622,11 +633,9 @@ def scan_repository(root: Path, exclude: list[str], max_files: int) -> dict:
                 path=path.relative_to(root).as_posix(),
                 language=SOURCE_SUFFIXES[suffix],
                 size=path.stat().st_size,
-                is_test="test" in path.parts,
+                is_test=any(part.startswith("test") for part in path.parts),
             )
         )
-        if len(files) >= max_files:
-            break
 
     dependency_files = [
         item
