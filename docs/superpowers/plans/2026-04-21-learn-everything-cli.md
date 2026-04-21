@@ -534,6 +534,26 @@ def test_scan_repository_respects_zero_max_files() -> None:
     report = scan_repository(repo_path, exclude=[".git"], max_files=0)
 
     assert report["files"] == []
+
+
+def test_scan_repository_skips_nested_directories_and_detects_extra_entrypoints(
+    tmp_path: Path,
+) -> None:
+    repo_path = tmp_path / "repo"
+    (repo_path / "app" / "services").mkdir(parents=True)
+    (repo_path / "tests").mkdir(parents=True)
+    (repo_path / "requirements.txt").write_text("fastapi==0.115.0\n", encoding="utf-8")
+    (repo_path / "app.py").write_text("print('hello')\n", encoding="utf-8")
+    (repo_path / "__main__.py").write_text("print('main')\n", encoding="utf-8")
+    (repo_path / "app" / "services" / "hidden.py").write_text("print('skip')\n", encoding="utf-8")
+    (repo_path / "tests" / "test_api.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
+
+    report = scan_repository(repo_path, exclude=["app/services"], max_files=50)
+
+    assert "app/services/hidden.py" not in [item.path for item in report["files"]]
+    assert "app.py" in report["entrypoints"]
+    assert "__main__.py" in report["entrypoints"]
+    assert any(item.path == "tests/test_api.py" and item.is_test for item in report["files"])
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -582,6 +602,7 @@ def test_list_users_returns_seed_data() -> None:
 - [ ] **Step 4: Implement repository scanning**
 
 ```python
+import os
 from pathlib import Path
 
 from learn_everything.models import FileRecord
@@ -599,7 +620,17 @@ SOURCE_SUFFIXES = {
 
 
 def _should_skip(path: Path, exclude: list[str]) -> bool:
-    return any(part in exclude for part in path.parts)
+    path_str = path.as_posix().strip("./")
+    for raw_pattern in exclude:
+        pattern = raw_pattern.replace("\\", "/").strip("/")
+        if not pattern:
+            continue
+        if "/" in pattern:
+            if path_str == pattern or path_str.startswith(f"{pattern}/"):
+                return True
+        elif pattern in path.parts:
+            return True
+    return False
 
 
 def _detect_project_type(root: Path) -> str:
@@ -610,32 +641,44 @@ def _detect_project_type(root: Path) -> str:
 
 def _find_entrypoints(root: Path) -> list[str]:
     candidates: list[str] = []
-    for relative in ["main.py", "app/main.py", "src/main.py"]:
-        if (root / relative).exists():
-            candidates.append(relative)
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        if path.name not in {"main.py", "__main__.py", "app.py"}:
+            continue
+        candidates.append(path.relative_to(root).as_posix())
     return candidates
 
 
 def scan_repository(root: Path, exclude: list[str], max_files: int) -> dict:
     files: list[FileRecord] = []
-    for path in sorted(root.rglob("*")):
+    for current_root, dirnames, filenames in os.walk(root):
+        current_root_path = Path(current_root)
+        relative_root = current_root_path.relative_to(root)
+        dirnames[:] = sorted(
+            directory
+            for directory in dirnames
+            if not _should_skip(relative_root / directory, exclude)
+        )
+        for filename in sorted(filenames):
+            if len(files) >= max_files:
+                break
+            relative_path = relative_root / filename
+            if _should_skip(relative_path, exclude):
+                continue
+            suffix = relative_path.suffix.lower()
+            if suffix not in SOURCE_SUFFIXES:
+                continue
+            files.append(
+                FileRecord(
+                    path=relative_path.as_posix(),
+                    language=SOURCE_SUFFIXES[suffix],
+                    size=(root / relative_path).stat().st_size,
+                    is_test=any(part.startswith("test") for part in relative_path.parts),
+                )
+            )
         if len(files) >= max_files:
             break
-        if not path.is_file():
-            continue
-        if _should_skip(path.relative_to(root), exclude):
-            continue
-        suffix = path.suffix.lower()
-        if suffix not in SOURCE_SUFFIXES:
-            continue
-        files.append(
-            FileRecord(
-                path=path.relative_to(root).as_posix(),
-                language=SOURCE_SUFFIXES[suffix],
-                size=path.stat().st_size,
-                is_test=any(part.startswith("test") for part in path.parts),
-            )
-        )
 
     dependency_files = [
         item
