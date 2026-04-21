@@ -980,6 +980,18 @@ def test_render_prompt_includes_context() -> None:
     )
     assert "sample_repo" in prompt
     assert "python-application" in prompt
+
+
+def test_render_prompt_raises_for_missing_context() -> None:
+    try:
+        render_prompt(
+            template_name="project_summary.md",
+            context={"project_name": "sample_repo"},
+        )
+    except ValueError as exc:
+        assert "Missing prompt context" in str(exc)
+    else:
+        raise AssertionError("Expected ValueError")
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -1033,6 +1045,7 @@ Extract detailed STAR stories grounded in repository evidence.
 ```
 
 ```python
+import re
 from importlib.resources import files
 
 
@@ -1045,6 +1058,10 @@ def render_prompt(template_name: str, context: dict[str, object]) -> str:
     rendered = template
     for key, value in context.items():
         rendered = rendered.replace(f"{{{{ {key} }}}}", str(value))
+    unresolved = re.findall(r"{{\\s*([a-zA-Z0-9_]+)\\s*}}", rendered)
+    if unresolved:
+        missing = ", ".join(sorted(set(unresolved)))
+        raise ValueError(f"Missing prompt context for: {missing}")
     return rendered
 ```
 
