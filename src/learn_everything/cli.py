@@ -6,7 +6,7 @@ app = typer.Typer(no_args_is_help=True, add_completion=False)
 
 
 @app.callback()
-def main() -> None:
+def _root() -> None:
     pass
 
 
