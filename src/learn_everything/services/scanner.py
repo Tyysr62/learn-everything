@@ -35,6 +35,8 @@ def _find_entrypoints(root: Path) -> list[str]:
 def scan_repository(root: Path, exclude: list[str], max_files: int) -> dict:
     files: list[FileRecord] = []
     for path in sorted(root.rglob("*")):
+        if len(files) >= max_files:
+            break
         if not path.is_file():
             continue
         if _should_skip(path.relative_to(root), exclude):
@@ -47,11 +49,9 @@ def scan_repository(root: Path, exclude: list[str], max_files: int) -> dict:
                 path=path.relative_to(root).as_posix(),
                 language=SOURCE_SUFFIXES[suffix],
                 size=path.stat().st_size,
-                is_test="test" in path.parts,
+                is_test=any(part.startswith("test") for part in path.parts),
             )
         )
-        if len(files) >= max_files:
-            break
 
     dependency_files = [
         item
