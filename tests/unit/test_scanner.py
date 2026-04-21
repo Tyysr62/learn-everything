@@ -41,3 +41,25 @@ def test_scan_repository_skips_nested_directories_and_detects_extra_entrypoints(
     assert "app.py" in report["entrypoints"]
     assert "__main__.py" in report["entrypoints"]
     assert any(item.path == "tests/test_api.py" and item.is_test for item in report["files"])
+
+
+def test_scan_repository_respects_hidden_excludes_for_files_and_entrypoints(
+    tmp_path: Path,
+) -> None:
+    repo_path = tmp_path / "repo"
+    (repo_path / ".github" / "workflows").mkdir(parents=True)
+    (repo_path / "excluded").mkdir(parents=True)
+    (repo_path / "requirements.txt").write_text("fastapi==0.115.0\n", encoding="utf-8")
+    (repo_path / ".github" / "workflows" / "build.py").write_text("print('hidden')\n", encoding="utf-8")
+    (repo_path / "excluded" / "main.py").write_text("print('skip')\n", encoding="utf-8")
+    (repo_path / "main.py").write_text("print('keep')\n", encoding="utf-8")
+
+    report = scan_repository(
+        repo_path,
+        exclude=[".github/workflows", "excluded"],
+        max_files=50,
+    )
+
+    assert ".github/workflows/build.py" not in [item.path for item in report["files"]]
+    assert "excluded/main.py" not in report["entrypoints"]
+    assert "main.py" in report["entrypoints"]

@@ -16,7 +16,9 @@ SOURCE_SUFFIXES = {
 
 
 def _should_skip(path: Path, exclude: list[str]) -> bool:
-    path_str = path.as_posix().strip("./")
+    path_str = path.as_posix()
+    if path_str == ".":
+        path_str = ""
     for raw_pattern in exclude:
         pattern = raw_pattern.replace("\\", "/").strip("/")
         if not pattern:
@@ -35,14 +37,22 @@ def _detect_project_type(root: Path) -> str:
     return "unknown"
 
 
-def _find_entrypoints(root: Path) -> list[str]:
+def _find_entrypoints(root: Path, exclude: list[str]) -> list[str]:
     candidates: list[str] = []
-    for path in sorted(root.rglob("*")):
-        if not path.is_file():
-            continue
-        if path.name not in {"main.py", "__main__.py", "app.py"}:
-            continue
-        candidates.append(path.relative_to(root).as_posix())
+    for current_root, dirnames, filenames in os.walk(root):
+        current_root_path = Path(current_root)
+        relative_root = current_root_path.relative_to(root)
+        dirnames[:] = sorted(
+            directory
+            for directory in dirnames
+            if not _should_skip(relative_root / directory, exclude)
+        )
+        for filename in sorted(filenames):
+            relative_path = relative_root / filename
+            if _should_skip(relative_path, exclude):
+                continue
+            if filename in {"main.py", "__main__.py", "app.py"}:
+                candidates.append(relative_path.as_posix())
     return candidates
 
 
@@ -84,6 +94,6 @@ def scan_repository(root: Path, exclude: list[str], max_files: int) -> dict:
     return {
         "project_type": _detect_project_type(root),
         "dependencies": dependency_files,
-        "entrypoints": _find_entrypoints(root),
+        "entrypoints": _find_entrypoints(root, exclude),
         "files": files,
     }
