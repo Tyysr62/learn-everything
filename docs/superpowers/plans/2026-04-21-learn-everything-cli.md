@@ -740,6 +740,7 @@ from pathlib import Path
 
 from learn_everything.models import FileRecord, SourceRef
 from learn_everything.services.knowledge_pack import build_knowledge_pack
+from learn_everything.services.module_partition import partition_modules
 from learn_everything.services.scanner import scan_repository
 
 
@@ -834,6 +835,21 @@ def test_build_knowledge_pack_preserves_non_requirements_dependency_files(
     pack = build_knowledge_pack(source=source, root=repo_path, scan_report=scan_report)
 
     assert pack.dependencies == ["fastapi==0.115.0", "package.json"]
+
+
+def test_partition_modules_uses_empty_root_for_top_level_files() -> None:
+    modules = partition_modules(
+        [
+            FileRecord(
+                path="main.py",
+                language="python",
+                size=10,
+                is_test=False,
+            )
+        ]
+    )
+
+    assert modules[0].root_paths == [""]
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -872,7 +888,7 @@ def partition_modules(files: list[FileRecord]) -> list[ModuleRecord]:
                     {
                         "/".join(item.path.split("/")[:-1])
                         if len(item.path.split("/")) >= 2
-                        else item.path.split("/")[0]
+                        else ""
                         for item in records
                     }
                 ),
