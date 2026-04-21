@@ -738,7 +738,7 @@ git commit -m "feat: add repository scanning and test fixture repo"
 ```python
 from pathlib import Path
 
-from learn_everything.models import SourceRef
+from learn_everything.models import FileRecord, SourceRef
 from learn_everything.services.knowledge_pack import build_knowledge_pack
 from learn_everything.services.scanner import scan_repository
 
@@ -755,6 +755,43 @@ def test_build_knowledge_pack_groups_service_module() -> None:
     assert any(module.name == "app-services" for module in pack.modules)
     service_module = next(module for module in pack.modules if module.name == "app-services")
     assert "app/services/user_service.py" in service_module.key_files
+    assert service_module.root_paths == ["app/services"]
+
+
+def test_build_knowledge_pack_ignores_test_files_and_filters_requirement_comments(
+    tmp_path: Path,
+) -> None:
+    repo_path = tmp_path / "repo"
+    repo_path.mkdir()
+    (repo_path / "requirements.txt").write_text(
+        "# comment\nfastapi==0.115.0\n-r base.txt\nuvicorn==0.30.0\n",
+        encoding="utf-8",
+    )
+    source = SourceRef(original=str(repo_path), kind="local", local_path=repo_path)
+    scan_report = {
+        "project_type": "python-application",
+        "entrypoints": ["app/main.py"],
+        "dependencies": ["requirements.txt"],
+        "files": [
+            FileRecord(
+                path="app/services/user_service.py",
+                language="python",
+                size=100,
+                is_test=False,
+            ),
+            FileRecord(
+                path="tests/test_user_service.py",
+                language="python",
+                size=50,
+                is_test=True,
+            ),
+        ],
+    }
+
+    pack = build_knowledge_pack(source=source, root=repo_path, scan_report=scan_report)
+
+    assert [module.name for module in pack.modules] == ["app-services"]
+    assert pack.dependencies == ["fastapi==0.115.0", "uvicorn==0.30.0"]
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -773,6 +810,8 @@ from learn_everything.models import FileRecord, ModuleRecord
 def partition_modules(files: list[FileRecord]) -> list[ModuleRecord]:
     grouped: dict[str, list[FileRecord]] = defaultdict(list)
     for record in files:
+        if record.is_test:
+            continue
         parts = record.path.split("/")
         if len(parts) >= 2:
             group_name = "-".join(parts[:2])
@@ -785,7 +824,14 @@ def partition_modules(files: list[FileRecord]) -> list[ModuleRecord]:
         modules.append(
             ModuleRecord(
                 name=name,
-                root_paths=sorted({"/".join(item.path.split("/")[:2]) for item in records}),
+                root_paths=sorted(
+                    {
+                        "/".join(item.path.split("/")[:2])
+                        if len(item.path.split("/")) >= 2
+                        else item.path.split("/")[0]
+                        for item in records
+                    }
+                ),
                 responsibilities=[f"Owns files under {name.replace('-', '/')}"],
                 key_files=[item.path for item in records[:5]],
                 depends_on=[],
@@ -809,6 +855,8 @@ def _read_dependencies(root: Path, dependency_files: list[str]) -> list[str]:
                 line.strip()
                 for line in (root / filename).read_text(encoding="utf-8").splitlines()
                 if line.strip()
+                and not line.lstrip().startswith("#")
+                and not line.lstrip().startswith("-")
             )
     return values or dependency_files
 
