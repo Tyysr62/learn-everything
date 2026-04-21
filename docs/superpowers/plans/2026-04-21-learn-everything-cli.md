@@ -752,6 +752,7 @@ def test_build_knowledge_pack_groups_service_module() -> None:
 
     assert pack.entrypoints == ["app/main.py"]
     assert "fastapi==0.115.0" in pack.dependencies
+    assert "app" in [module.name for module in pack.modules]
     assert any(module.name == "app-services" for module in pack.modules)
     service_module = next(module for module in pack.modules if module.name == "app-services")
     assert "app/services/user_service.py" in service_module.key_files
@@ -814,6 +815,25 @@ def test_build_knowledge_pack_returns_empty_dependencies_when_requirements_has_n
     pack = build_knowledge_pack(source=source, root=repo_path, scan_report=scan_report)
 
     assert pack.dependencies == []
+
+
+def test_build_knowledge_pack_preserves_non_requirements_dependency_files(
+    tmp_path: Path,
+) -> None:
+    repo_path = tmp_path / "repo"
+    repo_path.mkdir()
+    (repo_path / "requirements.txt").write_text("fastapi==0.115.0\n", encoding="utf-8")
+    source = SourceRef(original=str(repo_path), kind="local", local_path=repo_path)
+    scan_report = {
+        "project_type": "python-application",
+        "entrypoints": [],
+        "dependencies": ["requirements.txt", "package.json"],
+        "files": [],
+    }
+
+    pack = build_knowledge_pack(source=source, root=repo_path, scan_report=scan_report)
+
+    assert pack.dependencies == ["fastapi==0.115.0", "package.json"]
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -835,8 +855,10 @@ def partition_modules(files: list[FileRecord]) -> list[ModuleRecord]:
         if record.is_test:
             continue
         parts = record.path.split("/")
-        if len(parts) >= 2:
+        if len(parts) >= 3:
             group_name = "-".join(parts[:2])
+        elif len(parts) == 2:
+            group_name = parts[0]
         else:
             group_name = parts[0].replace(".", "-")
         grouped[group_name].append(record)
@@ -848,7 +870,7 @@ def partition_modules(files: list[FileRecord]) -> list[ModuleRecord]:
                 name=name,
                 root_paths=sorted(
                     {
-                        "/".join(item.path.split("/")[:2])
+                        "/".join(item.path.split("/")[:-1])
                         if len(item.path.split("/")) >= 2
                         else item.path.split("/")[0]
                         for item in records
@@ -880,9 +902,9 @@ def _read_dependencies(root: Path, dependency_files: list[str]) -> list[str]:
                 and not line.lstrip().startswith("#")
                 and not line.lstrip().startswith("-")
             )
-    if values:
-        return values
-    return [filename for filename in dependency_files if filename != "requirements.txt"]
+        else:
+            values.append(filename)
+    return values
 
 
 def build_knowledge_pack(source: SourceRef, root: Path, scan_report: dict) -> ProjectKnowledgePack:
