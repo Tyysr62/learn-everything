@@ -79,3 +79,40 @@ def test_write_output_bundle_removes_stale_outputs_on_rerun(tmp_path: Path) -> N
     assert not (tmp_path / "interviewer" / "old.md").exists()
     assert not (tmp_path / ".learn-everything" / "prompts" / "old.md").exists()
     assert not (tmp_path / ".learn-everything" / "logs" / "old.log").exists()
+
+
+def test_write_output_bundle_preserves_existing_outputs_when_doc_validation_fails(
+    tmp_path: Path,
+) -> None:
+    existing_doc = tmp_path / ".docs" / "existing.md"
+    existing_doc.parent.mkdir(parents=True)
+    existing_doc.write_text("keep me", encoding="utf-8")
+
+    try:
+        write_output_bundle(
+            output_dir=tmp_path,
+            docs={"../escape.md": "bad"},
+            analysis_payload={"project_type": "python-application"},
+            prompt_logs={"project_summary.md": "prompt text"},
+        )
+    except ValueError as exc:
+        assert "outside output directory" in str(exc)
+    else:
+        raise AssertionError("Expected ValueError")
+
+    assert existing_doc.read_text(encoding="utf-8") == "keep me"
+
+
+def test_write_output_bundle_accepts_windows_style_interviewer_doc_path(
+    tmp_path: Path,
+) -> None:
+    manifest_path = write_output_bundle(
+        output_dir=tmp_path,
+        docs={"interviewer\\star\\project-story-bank.md": "# Story Bank\n"},
+        analysis_payload={"project_type": "python-application"},
+        prompt_logs={"project_summary.md": "prompt text"},
+    )
+
+    assert (tmp_path / "interviewer" / "star" / "project-story-bank.md").exists()
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert manifest["documents"] == ["interviewer\\star\\project-story-bank.md"]

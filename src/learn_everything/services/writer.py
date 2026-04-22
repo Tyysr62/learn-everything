@@ -3,8 +3,13 @@ import shutil
 from pathlib import Path
 
 
+def _normalize_relative_path(relative_path: str) -> str:
+    return relative_path.replace("\\", "/")
+
+
 def _resolve_within_output(output_dir: Path, relative_path: str) -> Path:
-    target = (output_dir / relative_path).resolve()
+    normalized_relative_path = _normalize_relative_path(relative_path)
+    target = (output_dir / normalized_relative_path).resolve()
     output_root = output_dir.resolve()
     try:
         target.relative_to(output_root)
@@ -15,11 +20,12 @@ def _resolve_within_output(output_dir: Path, relative_path: str) -> Path:
 
 def _resolve_doc_target(output_dir: Path, relative_path: str) -> Path:
     target = _resolve_within_output(output_dir, relative_path)
+    normalized_relative_path = _normalize_relative_path(relative_path)
     if not (
-        relative_path.startswith(".docs/")
-        or relative_path == ".docs"
-        or relative_path.startswith("interviewer/")
-        or relative_path == "interviewer"
+        normalized_relative_path.startswith(".docs/")
+        or normalized_relative_path == ".docs"
+        or normalized_relative_path.startswith("interviewer/")
+        or normalized_relative_path == "interviewer"
     ):
         raise ValueError(f"Documents must stay under public output roots: {relative_path}")
     return target
@@ -37,6 +43,12 @@ def write_output_bundle(
     internal_dir = output_dir / ".learn-everything"
     prompts_dir = internal_dir / "prompts"
     logs_dir = internal_dir / "logs"
+
+    for relative_path in docs:
+        _resolve_doc_target(output_dir, relative_path)
+
+    for name in prompt_logs:
+        _resolve_within_output(prompts_dir, name)
 
     for cleanup_dir in [output_dir / ".docs", output_dir / "interviewer", prompts_dir, logs_dir]:
         if cleanup_dir.exists():
