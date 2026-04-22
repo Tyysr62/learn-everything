@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from typing import Any
 
@@ -83,16 +84,33 @@ def _create_provider(settings: Settings):
     raise ValueError(f"Unsupported provider: {settings.provider}. Supported providers: {supported}")
 
 
+def _resume_existing_manifest(manifest_path: Path) -> Path:
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["resume_used"] = True
+    manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    return manifest_path
+
+
+def _build_failure(stage: str, exc: Exception) -> dict[str, str]:
+    return {
+        "stage": stage,
+        "type": exc.__class__.__name__,
+        "error": str(exc),
+    }
+
+
 def run_generation(source_value: str, settings: Settings) -> Path:
     output_dir = settings.output_dir.resolve()
+    manifest_path = output_dir / ".learn-everything" / "manifest.json"
+    if settings.resume and manifest_path.exists():
+        return _resume_existing_manifest(manifest_path)
+
     workspace_dir = output_dir / ".learn-everything" / "workspace"
     source = resolve_source(source_value, workspace_dir)
     scan_report = scan_repository(source.local_path, exclude=settings.exclude, max_files=settings.max_files)
     pack = build_knowledge_pack(source=source, root=source.local_path, scan_report=scan_report)
 
     provider = _create_provider(settings)
-    docs = GenerationService(provider=provider).generate(pack)
-    prompt_logs = _build_prompt_logs(pack)
     analysis_payload = {
         "source": _to_json_compatible(pack.source),
         "project_summary": _to_json_compatible(pack.project_summary),
@@ -107,10 +125,25 @@ def run_generation(source_value: str, settings: Settings) -> Path:
         "glossary_terms": _to_json_compatible(pack.glossary_terms),
         "settings": _to_json_compatible(settings),
     }
+    docs: dict[str, str] = {}
+    prompt_logs: dict[str, str] = {}
+    failures: list[dict[str, str]] = []
+
+    try:
+        docs = GenerationService(provider=provider).generate(pack)
+    except Exception as exc:
+        failures.append(_build_failure("document_generation", exc))
+
+    try:
+        prompt_logs = _build_prompt_logs(pack)
+    except Exception as exc:
+        failures.append(_build_failure("prompt_log_rendering", exc))
+
     return write_output_bundle(
         output_dir=output_dir,
         docs=docs,
         analysis_payload=analysis_payload,
         prompt_logs=prompt_logs,
         resume_used=settings.resume,
+        failures=failures,
     )
