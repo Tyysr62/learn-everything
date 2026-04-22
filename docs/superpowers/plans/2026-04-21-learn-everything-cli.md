@@ -69,6 +69,8 @@
 - [ ] **Step 1: Write the failing smoke test**
 
 ```python
+from typing import Annotated
+
 from typer.testing import CliRunner
 
 from learn_everything.cli import app
@@ -79,6 +81,13 @@ def test_generate_command_shows_missing_source_error() -> None:
     result = runner.invoke(app, ["generate"])
     assert result.exit_code != 0
     assert "Missing argument 'SOURCE'" in result.stdout
+
+
+def test_generate_command_accepts_positional_source() -> None:
+    runner = CliRunner()
+    result = runner.invoke(app, ["generate", "./repo"])
+    assert result.exit_code == 0
+    assert "generate:repo" in result.stdout
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -139,14 +148,24 @@ __all__ = []
 
 ```python
 from pathlib import Path
+from typing import Annotated
 
 import typer
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 
 
+@app.callback()
+def _root() -> None:
+    pass
+
+
 @app.command()
-def generate(source: Path) -> None:
+def generate(source: Annotated[Path | None, typer.Argument()] = None) -> None:
+    if source is None:
+        typer.echo("Missing argument 'SOURCE'")
+        raise typer.Exit(code=2)
+
     typer.echo(f"generate:{source}")
 
 
@@ -206,6 +225,35 @@ exclude = [".git", "node_modules"]
     assert settings.language == "zh-CN"
     assert settings.exclude == [".git", "node_modules"]
     assert settings.output_dir == tmp_path / "docs"
+
+
+def test_load_settings_preserves_falsy_overrides(tmp_path: Path) -> None:
+    config_file = tmp_path / "learn_everything.toml"
+    config_file.write_text(
+        """
+include = ["app"]
+exclude = [".git", "node_modules"]
+max_files = 25
+resume = true
+verbose = true
+        """.strip(),
+        encoding="utf-8",
+    )
+
+    settings = load_settings(
+        config_file=config_file,
+        include=[],
+        exclude=[],
+        max_files=0,
+        resume=False,
+        verbose=False,
+    )
+
+    assert settings.include == []
+    assert settings.exclude == []
+    assert settings.max_files == 0
+    assert settings.resume is False
+    assert settings.verbose is False
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -251,22 +299,24 @@ def load_settings(
     include: list[str] | None = None,
     exclude: list[str] | None = None,
     max_files: int | None = None,
-    resume: bool = False,
-    verbose: bool = False,
+    resume: bool | None = None,
+    verbose: bool | None = None,
 ) -> Settings:
     data = _read_toml(config_file)
     merged = {
-        "provider": provider or data.get("provider", "openai"),
-        "model": model or data.get("model", "gpt-5"),
-        "language": language or data.get("language", "zh-CN"),
-        "output_dir": output_dir or Path(data.get("output_dir", "output")),
-        "include": include or data.get("include", []),
-        "exclude": exclude or data.get("exclude", [".git", ".venv", "__pycache__"]),
-        "max_files": max_files or data.get("max_files", 1200),
-        "resume": resume or data.get("resume", False),
-        "verbose": verbose or data.get("verbose", False),
+        "provider": provider if provider is not None else data.get("provider", "openai"),
+        "model": model if model is not None else data.get("model", "gpt-5"),
+        "language": language if language is not None else data.get("language", "zh-CN"),
+        "output_dir": output_dir if output_dir is not None else Path(data.get("output_dir", "output")),
+        "include": include if include is not None else data.get("include", []),
+        "exclude": exclude if exclude is not None else data.get("exclude", [".git", ".venv", "__pycache__"]),
+        "max_files": max_files if max_files is not None else data.get("max_files", 1200),
+        "resume": resume if resume is not None else data.get("resume", False),
+        "verbose": verbose if verbose is not None else data.get("verbose", False),
     }
-    return Settings.model_validate(merged)
+    if hasattr(Settings, "model_validate"):
+        return Settings.model_validate(merged)
+    return Settings(**merged)
 ```
 
 ```python
@@ -346,6 +396,18 @@ def test_resolve_source_for_local_path(tmp_path: Path) -> None:
     assert source.local_path == project_dir
 
 
+def test_resolve_source_rejects_local_file_path(tmp_path: Path) -> None:
+    file_path = tmp_path / "README.md"
+    file_path.write_text("hello", encoding="utf-8")
+
+    try:
+        resolve_source(str(file_path), tmp_path / "workspace")
+    except ValueError as exc:
+        assert "directory" in str(exc)
+    else:
+        raise AssertionError("Expected ValueError")
+
+
 def test_resolve_source_rejects_non_github_urls(tmp_path: Path) -> None:
     try:
         resolve_source("https://example.com/project.zip", tmp_path / "workspace")
@@ -353,6 +415,31 @@ def test_resolve_source_rejects_non_github_urls(tmp_path: Path) -> None:
         assert "Unsupported source" in str(exc)
     else:
         raise AssertionError("Expected ValueError")
+
+
+def test_resolve_source_clones_github_repo_into_unique_directory(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    clone_targets: list[Path] = []
+
+    def fake_run(cmd: list[str], check: bool, capture_output: bool, text: bool) -> None:
+        target = Path(cmd[-1])
+        target.mkdir(parents=True, exist_ok=False)
+        clone_targets.append(target)
+
+    monkeypatch.setattr(
+        "learn_everything.services.source_loader.subprocess.run",
+        fake_run,
+    )
+
+    first = resolve_source("https://github.com/example/repo", tmp_path / "workspace")
+    second = resolve_source("https://github.com/example/repo", tmp_path / "workspace")
+
+    assert first.kind == "github"
+    assert second.kind == "github"
+    assert first.local_path != second.local_path
+    assert len(clone_targets) == 2
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -363,8 +450,8 @@ Expected: FAIL with `ModuleNotFoundError: No module named 'learn_everything.serv
 - [ ] **Step 3: Write minimal source loading implementation**
 
 ```python
-import shutil
 import subprocess
+import uuid
 from pathlib import Path
 
 from learn_everything.models import SourceRef
@@ -375,10 +462,8 @@ def _is_github_url(value: str) -> bool:
 
 
 def _clone_repo(url: str, workspace_dir: Path) -> Path:
-    target = workspace_dir / "repo"
-    if target.exists():
-        shutil.rmtree(target)
     workspace_dir.mkdir(parents=True, exist_ok=True)
+    target = workspace_dir / f"repo-{uuid.uuid4().hex}"
     subprocess.run(
         ["git", "clone", "--depth", "1", url, str(target)],
         check=True,
@@ -391,6 +476,8 @@ def _clone_repo(url: str, workspace_dir: Path) -> Path:
 def resolve_source(source: str, workspace_dir: Path) -> SourceRef:
     candidate = Path(source)
     if candidate.exists():
+        if not candidate.is_dir():
+            raise ValueError(f"Local source must be a directory: {source}")
         return SourceRef(original=source, kind="local", local_path=candidate.resolve())
     if _is_github_url(source):
         local_path = _clone_repo(source, workspace_dir)
@@ -438,6 +525,57 @@ def test_scan_repository_collects_python_files_and_entrypoints() -> None:
     assert "requirements.txt" in report["dependencies"]
     assert "app/main.py" in report["entrypoints"]
     assert any(item.path == "app/services/user_service.py" for item in report["files"])
+    assert any(item.path == "tests/test_user_service.py" and item.is_test for item in report["files"])
+
+
+def test_scan_repository_respects_zero_max_files() -> None:
+    repo_path = Path("tests/fixtures/sample_repo").resolve()
+
+    report = scan_repository(repo_path, exclude=[".git"], max_files=0)
+
+    assert report["files"] == []
+
+
+def test_scan_repository_skips_nested_directories_and_detects_extra_entrypoints(
+    tmp_path: Path,
+) -> None:
+    repo_path = tmp_path / "repo"
+    (repo_path / "app" / "services").mkdir(parents=True)
+    (repo_path / "tests").mkdir(parents=True)
+    (repo_path / "requirements.txt").write_text("fastapi==0.115.0\n", encoding="utf-8")
+    (repo_path / "app.py").write_text("print('hello')\n", encoding="utf-8")
+    (repo_path / "__main__.py").write_text("print('main')\n", encoding="utf-8")
+    (repo_path / "app" / "services" / "hidden.py").write_text("print('skip')\n", encoding="utf-8")
+    (repo_path / "tests" / "test_api.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
+
+    report = scan_repository(repo_path, exclude=["app/services"], max_files=50)
+
+    assert "app/services/hidden.py" not in [item.path for item in report["files"]]
+    assert "app.py" in report["entrypoints"]
+    assert "__main__.py" in report["entrypoints"]
+    assert any(item.path == "tests/test_api.py" and item.is_test for item in report["files"])
+
+
+def test_scan_repository_respects_hidden_excludes_for_files_and_entrypoints(
+    tmp_path: Path,
+) -> None:
+    repo_path = tmp_path / "repo"
+    (repo_path / ".github" / "workflows").mkdir(parents=True)
+    (repo_path / "excluded").mkdir(parents=True)
+    (repo_path / "requirements.txt").write_text("fastapi==0.115.0\n", encoding="utf-8")
+    (repo_path / ".github" / "workflows" / "build.py").write_text("print('hidden')\n", encoding="utf-8")
+    (repo_path / "excluded" / "main.py").write_text("print('skip')\n", encoding="utf-8")
+    (repo_path / "main.py").write_text("print('keep')\n", encoding="utf-8")
+
+    report = scan_repository(
+        repo_path,
+        exclude=["./.github/workflows", "./excluded"],
+        max_files=50,
+    )
+
+    assert ".github/workflows/build.py" not in [item.path for item in report["files"]]
+    assert "excluded/main.py" not in report["entrypoints"]
+    assert "main.py" in report["entrypoints"]
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -486,6 +624,7 @@ def test_list_users_returns_seed_data() -> None:
 - [ ] **Step 4: Implement repository scanning**
 
 ```python
+import os
 from pathlib import Path
 
 from learn_everything.models import FileRecord
@@ -503,7 +642,22 @@ SOURCE_SUFFIXES = {
 
 
 def _should_skip(path: Path, exclude: list[str]) -> bool:
-    return any(part in exclude for part in path.parts)
+    path_str = path.as_posix()
+    if path_str == ".":
+        path_str = ""
+    for raw_pattern in exclude:
+        pattern = raw_pattern.replace("\\", "/")
+        if pattern.startswith("./"):
+            pattern = pattern[2:]
+        pattern = pattern.strip("/")
+        if not pattern:
+            continue
+        if "/" in pattern:
+            if path_str == pattern or path_str.startswith(f"{pattern}/"):
+                return True
+        elif pattern in path.parts:
+            return True
+    return False
 
 
 def _detect_project_type(root: Path) -> str:
@@ -512,34 +666,40 @@ def _detect_project_type(root: Path) -> str:
     return "unknown"
 
 
-def _find_entrypoints(root: Path) -> list[str]:
-    candidates: list[str] = []
-    for relative in ["main.py", "app/main.py", "src/main.py"]:
-        if (root / relative).exists():
-            candidates.append(relative)
-    return candidates
+def _is_entrypoint(path: Path) -> bool:
+    return path.name in {"main.py", "__main__.py", "app.py"}
 
 
 def scan_repository(root: Path, exclude: list[str], max_files: int) -> dict:
     files: list[FileRecord] = []
-    for path in sorted(root.rglob("*")):
-        if not path.is_file():
-            continue
-        if _should_skip(path.relative_to(root), exclude):
-            continue
-        suffix = path.suffix.lower()
-        if suffix not in SOURCE_SUFFIXES:
-            continue
-        files.append(
-            FileRecord(
-                path=path.relative_to(root).as_posix(),
-                language=SOURCE_SUFFIXES[suffix],
-                size=path.stat().st_size,
-                is_test="test" in path.parts,
-            )
+    entrypoints: list[str] = []
+    for current_root, dirnames, filenames in os.walk(root):
+        current_root_path = Path(current_root)
+        relative_root = current_root_path.relative_to(root)
+        dirnames[:] = sorted(
+            directory
+            for directory in dirnames
+            if not _should_skip(relative_root / directory, exclude)
         )
-        if len(files) >= max_files:
-            break
+        for filename in sorted(filenames):
+            relative_path = relative_root / filename
+            if _should_skip(relative_path, exclude):
+                continue
+            if _is_entrypoint(relative_path):
+                entrypoints.append(relative_path.as_posix())
+            if len(files) >= max_files:
+                continue
+            suffix = relative_path.suffix.lower()
+            if suffix not in SOURCE_SUFFIXES:
+                continue
+            files.append(
+                FileRecord(
+                    path=relative_path.as_posix(),
+                    language=SOURCE_SUFFIXES[suffix],
+                    size=(root / relative_path).stat().st_size,
+                    is_test=any(part.startswith("test") for part in relative_path.parts),
+                )
+            )
 
     dependency_files = [
         item
@@ -549,7 +709,7 @@ def scan_repository(root: Path, exclude: list[str], max_files: int) -> dict:
     return {
         "project_type": _detect_project_type(root),
         "dependencies": dependency_files,
-        "entrypoints": _find_entrypoints(root),
+        "entrypoints": entrypoints,
         "files": files,
     }
 ```
@@ -578,8 +738,9 @@ git commit -m "feat: add repository scanning and test fixture repo"
 ```python
 from pathlib import Path
 
-from learn_everything.models import SourceRef
+from learn_everything.models import FileRecord, SourceRef
 from learn_everything.services.knowledge_pack import build_knowledge_pack
+from learn_everything.services.module_partition import partition_modules
 from learn_everything.services.scanner import scan_repository
 
 
@@ -592,9 +753,103 @@ def test_build_knowledge_pack_groups_service_module() -> None:
 
     assert pack.entrypoints == ["app/main.py"]
     assert "fastapi==0.115.0" in pack.dependencies
+    assert "app" in [module.name for module in pack.modules]
     assert any(module.name == "app-services" for module in pack.modules)
     service_module = next(module for module in pack.modules if module.name == "app-services")
     assert "app/services/user_service.py" in service_module.key_files
+    assert service_module.root_paths == ["app/services"]
+
+
+def test_build_knowledge_pack_ignores_test_files_and_filters_requirement_comments(
+    tmp_path: Path,
+) -> None:
+    repo_path = tmp_path / "repo"
+    repo_path.mkdir()
+    (repo_path / "requirements.txt").write_text(
+        "# comment\nfastapi==0.115.0\n-r base.txt\nuvicorn==0.30.0\n",
+        encoding="utf-8",
+    )
+    source = SourceRef(original=str(repo_path), kind="local", local_path=repo_path)
+    scan_report = {
+        "project_type": "python-application",
+        "entrypoints": ["app/main.py"],
+        "dependencies": ["requirements.txt"],
+        "files": [
+            FileRecord(
+                path="app/services/user_service.py",
+                language="python",
+                size=100,
+                is_test=False,
+            ),
+            FileRecord(
+                path="tests/test_user_service.py",
+                language="python",
+                size=50,
+                is_test=True,
+            ),
+        ],
+    }
+
+    pack = build_knowledge_pack(source=source, root=repo_path, scan_report=scan_report)
+
+    assert [module.name for module in pack.modules] == ["app-services"]
+    assert pack.dependencies == ["fastapi==0.115.0", "uvicorn==0.30.0"]
+
+
+def test_build_knowledge_pack_returns_empty_dependencies_when_requirements_has_no_packages(
+    tmp_path: Path,
+) -> None:
+    repo_path = tmp_path / "repo"
+    repo_path.mkdir()
+    (repo_path / "requirements.txt").write_text(
+        "# comment\n-r base.txt\n",
+        encoding="utf-8",
+    )
+    source = SourceRef(original=str(repo_path), kind="local", local_path=repo_path)
+    scan_report = {
+        "project_type": "python-application",
+        "entrypoints": [],
+        "dependencies": ["requirements.txt"],
+        "files": [],
+    }
+
+    pack = build_knowledge_pack(source=source, root=repo_path, scan_report=scan_report)
+
+    assert pack.dependencies == []
+
+
+def test_build_knowledge_pack_preserves_non_requirements_dependency_files(
+    tmp_path: Path,
+) -> None:
+    repo_path = tmp_path / "repo"
+    repo_path.mkdir()
+    (repo_path / "requirements.txt").write_text("fastapi==0.115.0\n", encoding="utf-8")
+    source = SourceRef(original=str(repo_path), kind="local", local_path=repo_path)
+    scan_report = {
+        "project_type": "python-application",
+        "entrypoints": [],
+        "dependencies": ["requirements.txt", "package.json"],
+        "files": [],
+    }
+
+    pack = build_knowledge_pack(source=source, root=repo_path, scan_report=scan_report)
+
+    assert pack.dependencies == ["fastapi==0.115.0", "package.json"]
+
+
+def test_partition_modules_uses_empty_root_for_top_level_files() -> None:
+    modules = partition_modules(
+        [
+            FileRecord(
+                path="main.py",
+                language="python",
+                size=10,
+                is_test=False,
+            )
+        ]
+    )
+
+    assert modules[0].root_paths == [""]
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -613,9 +868,13 @@ from learn_everything.models import FileRecord, ModuleRecord
 def partition_modules(files: list[FileRecord]) -> list[ModuleRecord]:
     grouped: dict[str, list[FileRecord]] = defaultdict(list)
     for record in files:
+        if record.is_test:
+            continue
         parts = record.path.split("/")
-        if len(parts) >= 2:
+        if len(parts) >= 3:
             group_name = "-".join(parts[:2])
+        elif len(parts) == 2:
+            group_name = parts[0]
         else:
             group_name = parts[0].replace(".", "-")
         grouped[group_name].append(record)
@@ -625,7 +884,14 @@ def partition_modules(files: list[FileRecord]) -> list[ModuleRecord]:
         modules.append(
             ModuleRecord(
                 name=name,
-                root_paths=sorted({"/".join(item.path.split("/")[:2]) for item in records}),
+                root_paths=sorted(
+                    {
+                        "/".join(item.path.split("/")[:-1])
+                        if len(item.path.split("/")) >= 2
+                        else ""
+                        for item in records
+                    }
+                ),
                 responsibilities=[f"Owns files under {name.replace('-', '/')}"],
                 key_files=[item.path for item in records[:5]],
                 depends_on=[],
@@ -649,8 +915,12 @@ def _read_dependencies(root: Path, dependency_files: list[str]) -> list[str]:
                 line.strip()
                 for line in (root / filename).read_text(encoding="utf-8").splitlines()
                 if line.strip()
+                and not line.lstrip().startswith("#")
+                and not line.lstrip().startswith("-")
             )
-    return values or dependency_files
+        else:
+            values.append(filename)
+    return values
 
 
 def build_knowledge_pack(source: SourceRef, root: Path, scan_report: dict) -> ProjectKnowledgePack:
@@ -710,6 +980,18 @@ def test_render_prompt_includes_context() -> None:
     )
     assert "sample_repo" in prompt
     assert "python-application" in prompt
+
+
+def test_render_prompt_raises_for_missing_context() -> None:
+    try:
+        render_prompt(
+            template_name="project_summary.md",
+            context={"project_name": "sample_repo"},
+        )
+    except ValueError as exc:
+        assert "Missing prompt context" in str(exc)
+    else:
+        raise AssertionError("Expected ValueError")
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -763,6 +1045,7 @@ Extract detailed STAR stories grounded in repository evidence.
 ```
 
 ```python
+import re
 from importlib.resources import files
 
 
@@ -775,6 +1058,10 @@ def render_prompt(template_name: str, context: dict[str, object]) -> str:
     rendered = template
     for key, value in context.items():
         rendered = rendered.replace(f"{{{{ {key} }}}}", str(value))
+    unresolved = re.findall(r"{{\\s*([a-zA-Z0-9_]+)\\s*}}", rendered)
+    if unresolved:
+        missing = ", ".join(sorted(set(unresolved)))
+        raise ValueError(f"Missing prompt context for: {missing}")
     return rendered
 ```
 
@@ -834,7 +1121,15 @@ from pathlib import Path
 
 from learn_everything.models import ModuleRecord, ProjectKnowledgePack, SourceRef
 from learn_everything.services.generator import GenerationService
-from learn_everything.services.provider import FakeProvider
+
+
+class RecordingProvider:
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+
+    def generate_markdown(self, prompt: str) -> str:
+        self.prompts.append(prompt)
+        return f"PROMPT::{prompt}"
 
 
 def test_generation_service_returns_project_and_module_documents(tmp_path: Path) -> None:
@@ -860,7 +1155,8 @@ def test_generation_service_returns_project_and_module_documents(tmp_path: Path)
         glossary_terms=["entrypoint"],
     )
 
-    service = GenerationService(provider=FakeProvider("# Generated\n"))
+    provider = RecordingProvider()
+    service = GenerationService(provider=provider)
     docs = service.generate(pack)
 
     assert ".docs/00-overview.md" in docs
@@ -871,6 +1167,38 @@ def test_generation_service_returns_project_and_module_documents(tmp_path: Path)
     assert "interviewer/modules/module-01-app-services.md" in docs
     assert "interviewer/themes/architecture.md" in docs
     assert "interviewer/star/project-story-bank.md" in docs
+    assert "sample_repo" in docs[".docs/00-overview.md"]
+    assert "app-services" in docs[".docs/modules/module-01-app-services.md"]
+    assert "service design" in docs["interviewer/modules/module-01-app-services.md"]
+    assert "app/main.py imports user_service" in docs["interviewer/star/project-story-bank.md"]
+    assert docs[".docs/01-how-to-read-this-project.md"].startswith("# How To Read This Project")
+    assert docs["interviewer/00-interview-guide.md"].startswith("# Interview Guide")
+    assert len(provider.prompts) == 4
+
+
+def test_generation_service_raises_for_missing_project_summary_fields(tmp_path: Path) -> None:
+    pack = ProjectKnowledgePack(
+        source=SourceRef(original="sample", kind="local", local_path=tmp_path),
+        project_summary={},
+        tech_stack={"languages": ["python"]},
+        entrypoints=[],
+        files=[],
+        modules=[],
+        dependencies=[],
+        execution_flows=[],
+        prerequisites=[],
+        interview_topics=[],
+        glossary_terms=[],
+    )
+
+    service = GenerationService(provider=RecordingProvider())
+
+    try:
+        service.generate(pack)
+    except ValueError as exc:
+        assert "Missing project summary field" in str(exc)
+    else:
+        raise AssertionError("Expected ValueError")
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -889,14 +1217,22 @@ class GenerationService:
     def __init__(self, provider) -> None:
         self._provider = provider
 
+    def _require_project_summary_field(self, pack: ProjectKnowledgePack, field: str) -> str:
+        value = pack.project_summary.get(field)
+        if not value:
+            raise ValueError(f"Missing project summary field: {field}")
+        return str(value)
+
     def generate(self, pack: ProjectKnowledgePack) -> dict[str, str]:
         docs: dict[str, str] = {}
+        project_name = self._require_project_summary_field(pack, "root_name")
+        project_type = self._require_project_summary_field(pack, "project_type")
         docs[".docs/00-overview.md"] = self._provider.generate_markdown(
             render_prompt(
                 "project_summary.md",
                 {
-                    "project_name": pack.project_summary["root_name"],
-                    "project_type": pack.project_summary["project_type"],
+                    "project_name": project_name,
+                    "project_type": project_type,
                 },
             )
         )
@@ -925,7 +1261,7 @@ class GenerationService:
             render_prompt(
                 "star_story.md",
                 {
-                    "project_name": pack.project_summary["root_name"],
+                    "project_name": project_name,
                     "execution_flows": "\n".join(pack.execution_flows),
                 },
             )
@@ -996,9 +1332,66 @@ def test_write_output_bundle_creates_manifest_and_docs(tmp_path: Path) -> None:
 
     assert (tmp_path / ".docs" / "00-overview.md").exists()
     assert (tmp_path / "interviewer" / "star" / "project-story-bank.md").exists()
+    assert (tmp_path / ".learn-everything" / "analysis.json").exists()
+    assert (tmp_path / ".learn-everything" / "prompts" / "project_summary.md").exists()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest["documents"] == sorted(docs.keys())
     assert manifest["status"] == "ok"
+    assert manifest["analysis_path"] == ".learn-everything/analysis.json"
+    assert manifest["prompt_logs"] == [".learn-everything/prompts/project_summary.md"]
+    assert manifest["resume_used"] is False
+    assert manifest["failures"] == []
+
+
+def test_write_output_bundle_rejects_paths_outside_output_dir(tmp_path: Path) -> None:
+    try:
+        write_output_bundle(
+            output_dir=tmp_path,
+            docs={"../escape.md": "bad"},
+            analysis_payload={},
+            prompt_logs={},
+        )
+    except ValueError as exc:
+        assert "outside output directory" in str(exc)
+    else:
+        raise AssertionError("Expected ValueError")
+
+
+def test_write_output_bundle_rejects_internal_manifest_overwrite(tmp_path: Path) -> None:
+    try:
+        write_output_bundle(
+            output_dir=tmp_path,
+            docs={".learn-everything/manifest.json": "bad"},
+            analysis_payload={},
+            prompt_logs={},
+        )
+    except ValueError as exc:
+        assert "public output roots" in str(exc)
+    else:
+        raise AssertionError("Expected ValueError")
+
+
+def test_write_output_bundle_removes_stale_outputs_on_rerun(tmp_path: Path) -> None:
+    (tmp_path / ".docs").mkdir(parents=True)
+    (tmp_path / ".docs" / "old.md").write_text("stale", encoding="utf-8")
+    (tmp_path / "interviewer").mkdir(parents=True)
+    (tmp_path / "interviewer" / "old.md").write_text("stale", encoding="utf-8")
+    (tmp_path / ".learn-everything" / "prompts").mkdir(parents=True)
+    (tmp_path / ".learn-everything" / "prompts" / "old.md").write_text("stale", encoding="utf-8")
+    (tmp_path / ".learn-everything" / "logs").mkdir(parents=True)
+    (tmp_path / ".learn-everything" / "logs" / "old.log").write_text("stale", encoding="utf-8")
+
+    write_output_bundle(
+        output_dir=tmp_path,
+        docs={".docs/00-overview.md": "# Overview\n"},
+        analysis_payload={"project_type": "python-application"},
+        prompt_logs={"project_summary.md": "prompt text"},
+    )
+
+    assert not (tmp_path / ".docs" / "old.md").exists()
+    assert not (tmp_path / "interviewer" / "old.md").exists()
+    assert not (tmp_path / ".learn-everything" / "prompts" / "old.md").exists()
+    assert not (tmp_path / ".learn-everything" / "logs" / "old.log").exists()
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -1010,7 +1403,29 @@ Expected: FAIL with `ModuleNotFoundError: No module named 'learn_everything.serv
 
 ```python
 import json
+import shutil
 from pathlib import Path
+
+
+def _resolve_within_output(output_dir: Path, relative_path: str) -> Path:
+    target = (output_dir / relative_path).resolve()
+    output_root = output_dir.resolve()
+    try:
+        target.relative_to(output_root)
+    except ValueError as exc:
+        raise ValueError(f"Path escapes outside output directory: {relative_path}") from exc
+    return target
+
+
+def _resolve_doc_target(output_dir: Path, relative_path: str) -> Path:
+    if not (
+        relative_path.startswith(".docs/")
+        or relative_path == ".docs"
+        or relative_path.startswith("interviewer/")
+        or relative_path == "interviewer"
+    ):
+        raise ValueError(f"Documents must stay under public output roots: {relative_path}")
+    return _resolve_within_output(output_dir, relative_path)
 
 
 def write_output_bundle(
@@ -1018,15 +1433,23 @@ def write_output_bundle(
     docs: dict[str, str],
     analysis_payload: dict,
     prompt_logs: dict[str, str],
+    resume_used: bool = False,
+    failures: list[dict] | None = None,
 ) -> Path:
+    failures = failures or []
     internal_dir = output_dir / ".learn-everything"
     prompts_dir = internal_dir / "prompts"
     logs_dir = internal_dir / "logs"
+
+    for cleanup_dir in [output_dir / ".docs", output_dir / "interviewer", prompts_dir, logs_dir]:
+        if cleanup_dir.exists():
+            shutil.rmtree(cleanup_dir)
+
     prompts_dir.mkdir(parents=True, exist_ok=True)
     logs_dir.mkdir(parents=True, exist_ok=True)
 
     for relative_path, content in docs.items():
-        target = output_dir / relative_path
+        target = _resolve_doc_target(output_dir, relative_path)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
 
@@ -1036,14 +1459,21 @@ def write_output_bundle(
     )
 
     for name, prompt in prompt_logs.items():
-        (prompts_dir / name).write_text(prompt, encoding="utf-8")
+        target = _resolve_within_output(prompts_dir, name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(prompt, encoding="utf-8")
 
     manifest_path = internal_dir / "manifest.json"
+    prompt_paths = [f".learn-everything/prompts/{name}" for name in sorted(prompt_logs)]
     manifest_path.write_text(
         json.dumps(
             {
-                "status": "ok",
+                "status": "ok" if not failures else "partial",
                 "documents": sorted(docs.keys()),
+                "analysis_path": ".learn-everything/analysis.json",
+                "prompt_logs": prompt_paths,
+                "resume_used": resume_used,
+                "failures": failures,
             },
             indent=2,
             ensure_ascii=False,
