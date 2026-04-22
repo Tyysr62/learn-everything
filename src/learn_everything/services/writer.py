@@ -74,11 +74,12 @@ def write_output_bundle(
 
     manifest_path = internal_dir / "manifest.json"
     prompt_paths = [f".learn-everything/prompts/{name}" for name in sorted(prompt_logs)]
+    document_paths = sorted(_normalize_relative_path(relative_path) for relative_path in docs)
     manifest_path.write_text(
         json.dumps(
             {
                 "status": "ok" if not failures else "partial",
-                "documents": sorted(docs.keys()),
+                "documents": document_paths,
                 "analysis_path": ".learn-everything/analysis.json",
                 "prompt_logs": prompt_paths,
                 "resume_used": resume_used,

@@ -115,4 +115,4 @@ def test_write_output_bundle_accepts_windows_style_interviewer_doc_path(
 
     assert (tmp_path / "interviewer" / "star" / "project-story-bank.md").exists()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    assert manifest["documents"] == ["interviewer\\star\\project-story-bank.md"]
+    assert manifest["documents"] == ["interviewer/star/project-story-bank.md"]
