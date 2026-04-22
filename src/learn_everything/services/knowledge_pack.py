@@ -134,11 +134,39 @@ def _read_dependencies(root: Path, dependency_files: list[str]) -> list[str]:
             continue
         values.extend(reader(root / filename))
     return list(dict.fromkeys(values))
-    return values
+
+
+def _default_guidance(project_type: str) -> tuple[list[str], list[str]]:
+    defaults = {
+        "python-application": (
+            ["Entrypoint imports service module and returns domain data."],
+            ["Python basics", "virtual environments", "package dependencies"],
+        ),
+        "javascript-application": (
+            [
+                "Entrypoint initializes the JavaScript runtime, wires application modules, and handles requests or commands."
+            ],
+            ["JavaScript basics", "package scripts", "dependency installation"],
+        ),
+        "go-application": (
+            [
+                "Entrypoint configures application packages, starts the Go process, and coordinates request or job handling."
+            ],
+            ["Go basics", "module management", "build and test commands"],
+        ),
+    }
+    return defaults.get(
+        project_type,
+        (
+            ["Entrypoints coordinate project modules and move data through the main runtime path."],
+            ["language basics", "dependency installation", "build or run commands"],
+        ),
+    )
 
 
 def build_knowledge_pack(source: SourceRef, root: Path, scan_report: dict) -> ProjectKnowledgePack:
     modules = partition_modules(scan_report["files"])
+    execution_flows, prerequisites = _default_guidance(scan_report["project_type"])
     return ProjectKnowledgePack(
         source=source,
         project_summary={
@@ -150,8 +178,8 @@ def build_knowledge_pack(source: SourceRef, root: Path, scan_report: dict) -> Pr
         files=scan_report["files"],
         modules=modules,
         dependencies=_read_dependencies(root, scan_report["dependencies"]),
-        execution_flows=["Entrypoint imports service module and returns domain data."],
-        prerequisites=["Python basics", "virtual environments", "package dependencies"],
+        execution_flows=execution_flows,
+        prerequisites=prerequisites,
         interview_topics=["module boundaries", "dependency management", "testing strategy"],
         glossary_terms=["entrypoint", "service layer"],
     )

@@ -161,6 +161,77 @@ def test_build_knowledge_pack_parses_go_mod_dependencies(tmp_path: Path) -> None
     ]
 
 
+def test_build_knowledge_pack_uses_javascript_defaults(tmp_path: Path) -> None:
+    repo_path = tmp_path / "repo"
+    repo_path.mkdir()
+    source = SourceRef(original=str(repo_path), kind="local", local_path=repo_path)
+    scan_report = {
+        "project_type": "javascript-application",
+        "entrypoints": ["src/index.ts"],
+        "dependencies": [],
+        "files": [
+            FileRecord(
+                path="src/index.ts",
+                language="typescript",
+                size=50,
+                is_test=False,
+            )
+        ],
+    }
+
+    pack = build_knowledge_pack(source=source, root=repo_path, scan_report=scan_report)
+
+    assert pack.execution_flows == [
+        "Entrypoint initializes the JavaScript runtime, wires application modules, and handles requests or commands."
+    ]
+    assert pack.prerequisites == ["JavaScript basics", "package scripts", "dependency installation"]
+
+
+def test_build_knowledge_pack_uses_go_defaults(tmp_path: Path) -> None:
+    repo_path = tmp_path / "repo"
+    repo_path.mkdir()
+    source = SourceRef(original=str(repo_path), kind="local", local_path=repo_path)
+    scan_report = {
+        "project_type": "go-application",
+        "entrypoints": ["cmd/main.go"],
+        "dependencies": [],
+        "files": [
+            FileRecord(
+                path="cmd/main.go",
+                language="go",
+                size=50,
+                is_test=False,
+            )
+        ],
+    }
+
+    pack = build_knowledge_pack(source=source, root=repo_path, scan_report=scan_report)
+
+    assert pack.execution_flows == [
+        "Entrypoint configures application packages, starts the Go process, and coordinates request or job handling."
+    ]
+    assert pack.prerequisites == ["Go basics", "module management", "build and test commands"]
+
+
+def test_build_knowledge_pack_uses_generic_defaults_for_unknown_projects(tmp_path: Path) -> None:
+    repo_path = tmp_path / "repo"
+    repo_path.mkdir()
+    source = SourceRef(original=str(repo_path), kind="local", local_path=repo_path)
+    scan_report = {
+        "project_type": "unknown",
+        "entrypoints": [],
+        "dependencies": [],
+        "files": [],
+    }
+
+    pack = build_knowledge_pack(source=source, root=repo_path, scan_report=scan_report)
+
+    assert pack.execution_flows == [
+        "Entrypoints coordinate project modules and move data through the main runtime path."
+    ]
+    assert pack.prerequisites == ["language basics", "dependency installation", "build or run commands"]
+
+
 def test_partition_modules_uses_empty_root_for_top_level_files() -> None:
     modules = partition_modules(
         [

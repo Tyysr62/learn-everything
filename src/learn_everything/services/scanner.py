@@ -15,6 +15,12 @@ SOURCE_SUFFIXES = {
 }
 
 
+PROJECT_TYPE_LANGUAGE_HINTS = {
+    "javascript-application": {"javascript", "typescript"},
+    "go-application": {"go"},
+}
+
+
 def _should_skip(path: Path, exclude: list[str]) -> bool:
     path_str = path.as_posix()
     if path_str == ".":
@@ -34,9 +40,17 @@ def _should_skip(path: Path, exclude: list[str]) -> bool:
     return False
 
 
-def _detect_project_type(root: Path) -> str:
+def _detect_project_type(root: Path, detected_languages: set[str]) -> str:
     if (root / "requirements.txt").exists() or (root / "pyproject.toml").exists():
         return "python-application"
+    if (root / "package.json").exists() and detected_languages.intersection(
+        PROJECT_TYPE_LANGUAGE_HINTS["javascript-application"]
+    ):
+        return "javascript-application"
+    if (root / "go.mod").exists() and detected_languages.intersection(
+        PROJECT_TYPE_LANGUAGE_HINTS["go-application"]
+    ):
+        return "go-application"
     return "unknown"
 
 
@@ -47,6 +61,7 @@ def _is_entrypoint(path: Path) -> bool:
 def scan_repository(root: Path, exclude: list[str], max_files: int) -> dict:
     files: list[FileRecord] = []
     entrypoints: list[str] = []
+    detected_languages: set[str] = set()
     for current_root, dirnames, filenames in os.walk(root):
         current_root_path = Path(current_root)
         relative_root = current_root_path.relative_to(root)
@@ -66,6 +81,7 @@ def scan_repository(root: Path, exclude: list[str], max_files: int) -> dict:
             suffix = relative_path.suffix.lower()
             if suffix not in SOURCE_SUFFIXES:
                 continue
+            detected_languages.add(SOURCE_SUFFIXES[suffix])
             files.append(
                 FileRecord(
                     path=relative_path.as_posix(),
@@ -80,7 +96,7 @@ def scan_repository(root: Path, exclude: list[str], max_files: int) -> dict:
         if (root / item).exists()
     ]
     return {
-        "project_type": _detect_project_type(root),
+        "project_type": _detect_project_type(root, detected_languages),
         "dependencies": dependency_files,
         "entrypoints": entrypoints,
         "files": files,
