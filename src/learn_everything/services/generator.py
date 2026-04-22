@@ -6,14 +6,22 @@ class GenerationService:
     def __init__(self, provider) -> None:
         self._provider = provider
 
+    def _require_project_summary_field(self, pack: ProjectKnowledgePack, field: str) -> str:
+        value = pack.project_summary.get(field)
+        if not value:
+            raise ValueError(f"Missing project summary field: {field}")
+        return str(value)
+
     def generate(self, pack: ProjectKnowledgePack) -> dict[str, str]:
         docs: dict[str, str] = {}
+        project_name = self._require_project_summary_field(pack, "root_name")
+        project_type = self._require_project_summary_field(pack, "project_type")
         docs[".docs/00-overview.md"] = self._provider.generate_markdown(
             render_prompt(
                 "project_summary.md",
                 {
-                    "project_name": pack.project_summary["root_name"],
-                    "project_type": pack.project_summary["project_type"],
+                    "project_name": project_name,
+                    "project_type": project_type,
                 },
             )
         )
@@ -42,7 +50,7 @@ class GenerationService:
             render_prompt(
                 "star_story.md",
                 {
-                    "project_name": pack.project_summary["root_name"],
+                    "project_name": project_name,
                     "execution_flows": "\n".join(pack.execution_flows),
                 },
             )
