@@ -22,3 +22,7 @@ def test_write_output_bundle_creates_manifest_and_docs(tmp_path: Path) -> None:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest["documents"] == sorted(docs.keys())
     assert manifest["status"] == "ok"
+    assert manifest["analysis_path"] == ".learn-everything/analysis.json"
+    assert manifest["prompt_logs"] == [".learn-everything/prompts/project_summary.md"]
+    assert manifest["resume_used"] is False
+    assert manifest["failures"] == []
