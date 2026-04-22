@@ -9,7 +9,7 @@ def test_run_generation_builds_docs_for_local_sample_repo(tmp_path: Path) -> Non
     sample_repo = Path(__file__).resolve().parents[1] / "fixtures" / "sample_repo"
     output_dir = tmp_path / "generated"
 
-    manifest_path = run_generation(
+    first_manifest_path = run_generation(
         str(sample_repo),
         Settings(
             provider="fake",
@@ -22,15 +22,37 @@ def test_run_generation_builds_docs_for_local_sample_repo(tmp_path: Path) -> Non
         ),
     )
 
-    assert manifest_path == output_dir / ".learn-everything" / "manifest.json"
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    assert first_manifest_path == output_dir / ".learn-everything" / "manifest.json"
+    manifest = json.loads(first_manifest_path.read_text(encoding="utf-8"))
     assert manifest["status"] == "ok"
+    assert manifest["resume_used"] is False
+    assert manifest["failures"] == []
     assert ".docs/00-overview.md" in manifest["documents"]
     assert "interviewer/star/project-story-bank.md" in manifest["documents"]
     assert ".learn-everything/prompts/project_summary.md" in manifest["prompt_logs"]
     assert ".learn-everything/prompts/star_story.md" in manifest["prompt_logs"]
     assert any(path.startswith(".learn-everything/prompts/modules/") for path in manifest["prompt_logs"])
     assert any(path.startswith(".learn-everything/prompts/interviews/") for path in manifest["prompt_logs"])
+
+    resumed_manifest_path = run_generation(
+        str(sample_repo),
+        Settings(
+            provider="fake",
+            model="fake-model",
+            language="en",
+            output_dir=output_dir,
+            max_files=50,
+            resume=True,
+            verbose=False,
+        ),
+    )
+
+    assert resumed_manifest_path == first_manifest_path
+    resumed_manifest = json.loads(resumed_manifest_path.read_text(encoding="utf-8"))
+    assert resumed_manifest["status"] == "ok"
+    assert resumed_manifest["resume_used"] is True
+    assert resumed_manifest["failures"] == []
+    assert resumed_manifest["documents"] == manifest["documents"]
 
     analysis = json.loads((output_dir / ".learn-everything" / "analysis.json").read_text(encoding="utf-8"))
     assert analysis["project_summary"]["root_name"] == "sample_repo"
