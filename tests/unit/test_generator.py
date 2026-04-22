@@ -53,7 +53,10 @@ def test_generation_service_returns_project_and_module_documents(tmp_path: Path)
     assert "service design" in docs["interviewer/modules/module-01-app-services.md"]
     assert "app/main.py imports user_service" in docs["interviewer/star/project-story-bank.md"]
     assert docs[".docs/01-how-to-read-this-project.md"].startswith("# How To Read This Project")
+    assert docs[".docs/02-prerequisites.md"].startswith("# Prerequisites")
+    assert docs[".docs/architecture/system-overview.md"].startswith("# System Overview")
     assert docs["interviewer/00-interview-guide.md"].startswith("# Interview Guide")
+    assert docs["interviewer/themes/architecture.md"].startswith("# Architecture")
     assert len(provider.prompts) == 4
 
 
