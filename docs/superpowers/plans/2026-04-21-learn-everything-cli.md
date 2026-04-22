@@ -1332,9 +1332,15 @@ def test_write_output_bundle_creates_manifest_and_docs(tmp_path: Path) -> None:
 
     assert (tmp_path / ".docs" / "00-overview.md").exists()
     assert (tmp_path / "interviewer" / "star" / "project-story-bank.md").exists()
+    assert (tmp_path / ".learn-everything" / "analysis.json").exists()
+    assert (tmp_path / ".learn-everything" / "prompts" / "project_summary.md").exists()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest["documents"] == sorted(docs.keys())
     assert manifest["status"] == "ok"
+    assert manifest["analysis_path"] == ".learn-everything/analysis.json"
+    assert manifest["prompt_logs"] == [".learn-everything/prompts/project_summary.md"]
+    assert manifest["resume_used"] is False
+    assert manifest["failures"] == []
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -1354,7 +1360,10 @@ def write_output_bundle(
     docs: dict[str, str],
     analysis_payload: dict,
     prompt_logs: dict[str, str],
+    resume_used: bool = False,
+    failures: list[dict] | None = None,
 ) -> Path:
+    failures = failures or []
     internal_dir = output_dir / ".learn-everything"
     prompts_dir = internal_dir / "prompts"
     logs_dir = internal_dir / "logs"
@@ -1375,11 +1384,16 @@ def write_output_bundle(
         (prompts_dir / name).write_text(prompt, encoding="utf-8")
 
     manifest_path = internal_dir / "manifest.json"
+    prompt_paths = [f".learn-everything/prompts/{name}" for name in sorted(prompt_logs)]
     manifest_path.write_text(
         json.dumps(
             {
-                "status": "ok",
+                "status": "ok" if not failures else "partial",
                 "documents": sorted(docs.keys()),
+                "analysis_path": ".learn-everything/analysis.json",
+                "prompt_logs": prompt_paths,
+                "resume_used": resume_used,
+                "failures": failures,
             },
             indent=2,
             ensure_ascii=False,
