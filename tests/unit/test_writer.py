@@ -19,6 +19,8 @@ def test_write_output_bundle_creates_manifest_and_docs(tmp_path: Path) -> None:
 
     assert (tmp_path / ".docs" / "00-overview.md").exists()
     assert (tmp_path / "interviewer" / "star" / "project-story-bank.md").exists()
+    assert (tmp_path / ".learn-everything" / "analysis.json").exists()
+    assert (tmp_path / ".learn-everything" / "prompts" / "project_summary.md").exists()
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert manifest["documents"] == sorted(docs.keys())
     assert manifest["status"] == "ok"
