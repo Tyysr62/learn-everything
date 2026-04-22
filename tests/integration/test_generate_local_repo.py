@@ -142,6 +142,42 @@ def test_run_generation_writes_partial_manifest_when_generation_fails(
     assert (output_dir / ".learn-everything" / "analysis.json").exists()
 
 
+def test_run_generation_resume_rejects_unsupported_provider(tmp_path: Path) -> None:
+    sample_repo = Path(__file__).resolve().parents[1] / "fixtures" / "sample_repo"
+    output_dir = tmp_path / "generated"
+
+    run_generation(
+        str(sample_repo),
+        Settings(
+            provider="fake",
+            model="fake-model",
+            language="en",
+            output_dir=output_dir,
+            max_files=50,
+            resume=False,
+            verbose=False,
+        ),
+    )
+
+    try:
+        run_generation(
+            str(sample_repo),
+            Settings(
+                provider="bogus",
+                model="fake-model",
+                language="en",
+                output_dir=output_dir,
+                max_files=50,
+                resume=True,
+                verbose=False,
+            ),
+        )
+    except ValueError as exc:
+        assert "Unsupported provider" in str(exc)
+    else:
+        raise AssertionError("Expected ValueError for unsupported provider in resume mode")
+
+
 def test_run_generation_rejects_unsupported_provider(tmp_path: Path) -> None:
     sample_repo = Path(__file__).resolve().parents[1] / "fixtures" / "sample_repo"
 

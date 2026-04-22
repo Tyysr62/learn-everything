@@ -84,6 +84,13 @@ def _create_provider(settings: Settings):
     raise ValueError(f"Unsupported provider: {settings.provider}. Supported providers: {supported}")
 
 
+def _validate_provider_name(provider: str) -> None:
+    if provider in _SUPPORTED_PROVIDERS:
+        return
+    supported = ", ".join(sorted(_SUPPORTED_PROVIDERS))
+    raise ValueError(f"Unsupported provider: {provider}. Supported providers: {supported}")
+
+
 def _resume_existing_manifest(manifest_path: Path) -> Path:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["resume_used"] = True
@@ -101,6 +108,7 @@ def _build_failure(stage: str, exc: Exception) -> dict[str, str]:
 
 def run_generation(source_value: str, settings: Settings) -> Path:
     output_dir = settings.output_dir.resolve()
+    _validate_provider_name(settings.provider)
     manifest_path = output_dir / ".learn-everything" / "manifest.json"
     if settings.resume and manifest_path.exists():
         return _resume_existing_manifest(manifest_path)
