@@ -1,7 +1,5 @@
 from typing import Protocol
 
-from openai import OpenAI
-
 
 class ChatProvider(Protocol):
     def generate_markdown(self, prompt: str) -> str: ...
@@ -9,6 +7,8 @@ class ChatProvider(Protocol):
 
 class OpenAIProvider:
     def __init__(self, model: str) -> None:
+        from openai import OpenAI
+
         self._model = model
         self._client = OpenAI()
 
