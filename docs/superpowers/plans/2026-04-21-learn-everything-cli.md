@@ -1357,6 +1357,20 @@ def test_write_output_bundle_rejects_paths_outside_output_dir(tmp_path: Path) ->
         raise AssertionError("Expected ValueError")
 
 
+def test_write_output_bundle_rejects_internal_manifest_overwrite(tmp_path: Path) -> None:
+    try:
+        write_output_bundle(
+            output_dir=tmp_path,
+            docs={".learn-everything/manifest.json": "bad"},
+            analysis_payload={},
+            prompt_logs={},
+        )
+    except ValueError as exc:
+        assert "public output roots" in str(exc)
+    else:
+        raise AssertionError("Expected ValueError")
+
+
 def test_write_output_bundle_removes_stale_outputs_on_rerun(tmp_path: Path) -> None:
     (tmp_path / ".docs").mkdir(parents=True)
     (tmp_path / ".docs" / "old.md").write_text("stale", encoding="utf-8")
@@ -1364,6 +1378,8 @@ def test_write_output_bundle_removes_stale_outputs_on_rerun(tmp_path: Path) -> N
     (tmp_path / "interviewer" / "old.md").write_text("stale", encoding="utf-8")
     (tmp_path / ".learn-everything" / "prompts").mkdir(parents=True)
     (tmp_path / ".learn-everything" / "prompts" / "old.md").write_text("stale", encoding="utf-8")
+    (tmp_path / ".learn-everything" / "logs").mkdir(parents=True)
+    (tmp_path / ".learn-everything" / "logs" / "old.log").write_text("stale", encoding="utf-8")
 
     write_output_bundle(
         output_dir=tmp_path,
@@ -1375,6 +1391,7 @@ def test_write_output_bundle_removes_stale_outputs_on_rerun(tmp_path: Path) -> N
     assert not (tmp_path / ".docs" / "old.md").exists()
     assert not (tmp_path / "interviewer" / "old.md").exists()
     assert not (tmp_path / ".learn-everything" / "prompts" / "old.md").exists()
+    assert not (tmp_path / ".learn-everything" / "logs" / "old.log").exists()
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -1400,6 +1417,17 @@ def _resolve_within_output(output_dir: Path, relative_path: str) -> Path:
     return target
 
 
+def _resolve_doc_target(output_dir: Path, relative_path: str) -> Path:
+    if not (
+        relative_path.startswith(".docs/")
+        or relative_path == ".docs"
+        or relative_path.startswith("interviewer/")
+        or relative_path == "interviewer"
+    ):
+        raise ValueError(f"Documents must stay under public output roots: {relative_path}")
+    return _resolve_within_output(output_dir, relative_path)
+
+
 def write_output_bundle(
     output_dir: Path,
     docs: dict[str, str],
@@ -1413,7 +1441,7 @@ def write_output_bundle(
     prompts_dir = internal_dir / "prompts"
     logs_dir = internal_dir / "logs"
 
-    for cleanup_dir in [output_dir / ".docs", output_dir / "interviewer", prompts_dir]:
+    for cleanup_dir in [output_dir / ".docs", output_dir / "interviewer", prompts_dir, logs_dir]:
         if cleanup_dir.exists():
             shutil.rmtree(cleanup_dir)
 
@@ -1421,7 +1449,7 @@ def write_output_bundle(
     logs_dir.mkdir(parents=True, exist_ok=True)
 
     for relative_path, content in docs.items():
-        target = _resolve_within_output(output_dir, relative_path)
+        target = _resolve_doc_target(output_dir, relative_path)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
 
