@@ -11,7 +11,8 @@ python -m pip install -e ".[dev]"
 ## Run
 
 ```bash
-learn-everything generate ./tests/fixtures/sample_repo --output ./output --provider fake --model fake-model
+learn-everything generate https://github.com/<owner>/<repo> --output ./output --provider fake --model fake-model
+learn-everything generate /path/to/your/repo --output ./output --provider fake --model fake-model
 ```
 
 ## Test
