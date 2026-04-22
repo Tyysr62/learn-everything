@@ -80,23 +80,85 @@ def test_build_knowledge_pack_returns_empty_dependencies_when_requirements_has_n
     assert pack.dependencies == []
 
 
-def test_build_knowledge_pack_preserves_non_requirements_dependency_files(
+def test_build_knowledge_pack_parses_pyproject_dependencies(
     tmp_path: Path,
 ) -> None:
     repo_path = tmp_path / "repo"
     repo_path.mkdir()
-    (repo_path / "requirements.txt").write_text("fastapi==0.115.0\n", encoding="utf-8")
+    (repo_path / "pyproject.toml").write_text(
+        "\n".join(
+            [
+                "[project]",
+                'dependencies = ["fastapi>=0.115", "uvicorn>=0.30"]',
+            ]
+        ),
+        encoding="utf-8",
+    )
     source = SourceRef(original=str(repo_path), kind="local", local_path=repo_path)
     scan_report = {
         "project_type": "python-application",
         "entrypoints": [],
-        "dependencies": ["requirements.txt", "package.json"],
+        "dependencies": ["pyproject.toml"],
         "files": [],
     }
 
     pack = build_knowledge_pack(source=source, root=repo_path, scan_report=scan_report)
 
-    assert pack.dependencies == ["fastapi==0.115.0", "package.json"]
+    assert pack.dependencies == ["fastapi>=0.115", "uvicorn>=0.30"]
+
+
+def test_build_knowledge_pack_parses_package_json_dependencies(tmp_path: Path) -> None:
+    repo_path = tmp_path / "repo"
+    repo_path.mkdir()
+    (repo_path / "package.json").write_text(
+        '{"dependencies":{"react":"^18.3.1"},"devDependencies":{"vitest":"^2.1.0"}}',
+        encoding="utf-8",
+    )
+    source = SourceRef(original=str(repo_path), kind="local", local_path=repo_path)
+    scan_report = {
+        "project_type": "javascript-application",
+        "entrypoints": [],
+        "dependencies": ["package.json"],
+        "files": [],
+    }
+
+    pack = build_knowledge_pack(source=source, root=repo_path, scan_report=scan_report)
+
+    assert pack.dependencies == ["react (^18.3.1)", "vitest (^2.1.0)"]
+
+
+def test_build_knowledge_pack_parses_go_mod_dependencies(tmp_path: Path) -> None:
+    repo_path = tmp_path / "repo"
+    repo_path.mkdir()
+    (repo_path / "go.mod").write_text(
+        "\n".join(
+            [
+                "module example.com/demo",
+                "",
+                "go 1.22",
+                "",
+                "require (",
+                "\tgithub.com/gin-gonic/gin v1.10.0",
+                "\tgolang.org/x/text v0.21.0",
+                ")",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    source = SourceRef(original=str(repo_path), kind="local", local_path=repo_path)
+    scan_report = {
+        "project_type": "go-application",
+        "entrypoints": [],
+        "dependencies": ["go.mod"],
+        "files": [],
+    }
+
+    pack = build_knowledge_pack(source=source, root=repo_path, scan_report=scan_report)
+
+    assert pack.dependencies == [
+        "github.com/gin-gonic/gin v1.10.0",
+        "golang.org/x/text v0.21.0",
+    ]
 
 
 def test_partition_modules_uses_empty_root_for_top_level_files() -> None:

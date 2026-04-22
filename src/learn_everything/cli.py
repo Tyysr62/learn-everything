@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 from typing import Annotated
 
@@ -39,6 +40,10 @@ def generate(
         verbose=verbose,
     )
     manifest_path = run_generation(source, settings)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if manifest.get("status") == "partial":
+        typer.echo(f"Generation incomplete: partial manifest written to {manifest_path}")
+        raise typer.Exit(code=1)
     typer.echo(f"Generated docs: {manifest_path}")
 
 

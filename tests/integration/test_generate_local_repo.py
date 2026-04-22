@@ -1,8 +1,10 @@
 import json
 from pathlib import Path
+import shutil
 
 from learn_everything.config import Settings
 from learn_everything.orchestrator import run_generation
+from learn_everything.services.generator import GenerationService
 
 
 def test_run_generation_builds_docs_for_local_sample_repo(tmp_path: Path) -> None:
@@ -140,6 +142,98 @@ def test_run_generation_writes_partial_manifest_when_generation_fails(
     assert manifest["failures"][0]["type"] == "RuntimeError"
     assert manifest["failures"][0]["error"] == "boom"
     assert (output_dir / ".learn-everything" / "analysis.json").exists()
+
+
+def test_run_generation_resume_regenerates_after_partial_manifest(tmp_path: Path, monkeypatch) -> None:
+    sample_repo = Path(__file__).resolve().parents[1] / "fixtures" / "sample_repo"
+    output_dir = tmp_path / "generated"
+    original_generate = GenerationService.generate
+    calls = {"count": 0}
+
+    def _fail_once(self, pack):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            raise RuntimeError("boom")
+        return original_generate(self, pack)
+
+    monkeypatch.setattr("learn_everything.orchestrator.GenerationService.generate", _fail_once)
+
+    first_manifest_path = run_generation(
+        str(sample_repo),
+        Settings(
+            provider="fake",
+            model="fake-model",
+            language="en",
+            output_dir=output_dir,
+            max_files=50,
+            resume=False,
+            verbose=False,
+        ),
+    )
+    first_manifest = json.loads(first_manifest_path.read_text(encoding="utf-8"))
+    assert first_manifest["status"] == "partial"
+    assert first_manifest["resume_used"] is False
+
+    resumed_manifest_path = run_generation(
+        str(sample_repo),
+        Settings(
+            provider="fake",
+            model="fake-model",
+            language="en",
+            output_dir=output_dir,
+            max_files=50,
+            resume=True,
+            verbose=False,
+        ),
+    )
+
+    resumed_manifest = json.loads(resumed_manifest_path.read_text(encoding="utf-8"))
+    assert resumed_manifest["status"] == "ok"
+    assert resumed_manifest["resume_used"] is False
+    assert resumed_manifest["failures"] == []
+    assert calls["count"] == 2
+
+
+def test_run_generation_resume_rejects_manifest_for_different_source(tmp_path: Path) -> None:
+    sample_repo = Path(__file__).resolve().parents[1] / "fixtures" / "sample_repo"
+    repo_a = tmp_path / "repo-a"
+    repo_b = tmp_path / "repo-b"
+    output_dir = tmp_path / "generated"
+    shutil.copytree(sample_repo, repo_a)
+    shutil.copytree(sample_repo, repo_b)
+
+    run_generation(
+        str(repo_a),
+        Settings(
+            provider="fake",
+            model="fake-model",
+            language="en",
+            output_dir=output_dir,
+            max_files=50,
+            resume=False,
+            verbose=False,
+        ),
+    )
+
+    resumed_manifest_path = run_generation(
+        str(repo_b),
+        Settings(
+            provider="fake",
+            model="fake-model",
+            language="en",
+            output_dir=output_dir,
+            max_files=50,
+            resume=True,
+            verbose=False,
+        ),
+    )
+
+    resumed_manifest = json.loads(resumed_manifest_path.read_text(encoding="utf-8"))
+    analysis = json.loads((output_dir / ".learn-everything" / "analysis.json").read_text(encoding="utf-8"))
+    assert resumed_manifest["status"] == "ok"
+    assert resumed_manifest["resume_used"] is False
+    assert analysis["project_summary"]["root_name"] == "repo-b"
+    assert analysis["source"]["local_path"] == repo_b.resolve().as_posix()
 
 
 def test_run_generation_resume_rejects_unsupported_provider(tmp_path: Path) -> None:
