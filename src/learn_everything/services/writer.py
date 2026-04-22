@@ -1,5 +1,16 @@
 import json
+import shutil
 from pathlib import Path
+
+
+def _resolve_within_output(output_dir: Path, relative_path: str) -> Path:
+    target = (output_dir / relative_path).resolve()
+    output_root = output_dir.resolve()
+    try:
+        target.relative_to(output_root)
+    except ValueError as exc:
+        raise ValueError(f"Path escapes outside output directory: {relative_path}") from exc
+    return target
 
 
 def write_output_bundle(
@@ -14,11 +25,16 @@ def write_output_bundle(
     internal_dir = output_dir / ".learn-everything"
     prompts_dir = internal_dir / "prompts"
     logs_dir = internal_dir / "logs"
+
+    for cleanup_dir in [output_dir / ".docs", output_dir / "interviewer", prompts_dir]:
+        if cleanup_dir.exists():
+            shutil.rmtree(cleanup_dir)
+
     prompts_dir.mkdir(parents=True, exist_ok=True)
     logs_dir.mkdir(parents=True, exist_ok=True)
 
     for relative_path, content in docs.items():
-        target = output_dir / relative_path
+        target = _resolve_within_output(output_dir, relative_path)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
 
@@ -28,7 +44,9 @@ def write_output_bundle(
     )
 
     for name, prompt in prompt_logs.items():
-        (prompts_dir / name).write_text(prompt, encoding="utf-8")
+        target = _resolve_within_output(prompts_dir, name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(prompt, encoding="utf-8")
 
     manifest_path = internal_dir / "manifest.json"
     prompt_paths = [f".learn-everything/prompts/{name}" for name in sorted(prompt_logs)]

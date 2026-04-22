@@ -28,3 +28,37 @@ def test_write_output_bundle_creates_manifest_and_docs(tmp_path: Path) -> None:
     assert manifest["prompt_logs"] == [".learn-everything/prompts/project_summary.md"]
     assert manifest["resume_used"] is False
     assert manifest["failures"] == []
+
+
+def test_write_output_bundle_rejects_paths_outside_output_dir(tmp_path: Path) -> None:
+    try:
+        write_output_bundle(
+            output_dir=tmp_path,
+            docs={"../escape.md": "bad"},
+            analysis_payload={},
+            prompt_logs={},
+        )
+    except ValueError as exc:
+        assert "outside output directory" in str(exc)
+    else:
+        raise AssertionError("Expected ValueError")
+
+
+def test_write_output_bundle_removes_stale_outputs_on_rerun(tmp_path: Path) -> None:
+    (tmp_path / ".docs").mkdir(parents=True)
+    (tmp_path / ".docs" / "old.md").write_text("stale", encoding="utf-8")
+    (tmp_path / "interviewer").mkdir(parents=True)
+    (tmp_path / "interviewer" / "old.md").write_text("stale", encoding="utf-8")
+    (tmp_path / ".learn-everything" / "prompts").mkdir(parents=True)
+    (tmp_path / ".learn-everything" / "prompts" / "old.md").write_text("stale", encoding="utf-8")
+
+    write_output_bundle(
+        output_dir=tmp_path,
+        docs={".docs/00-overview.md": "# Overview\n"},
+        analysis_payload={"project_type": "python-application"},
+        prompt_logs={"project_summary.md": "prompt text"},
+    )
+
+    assert not (tmp_path / ".docs" / "old.md").exists()
+    assert not (tmp_path / "interviewer" / "old.md").exists()
+    assert not (tmp_path / ".learn-everything" / "prompts" / "old.md").exists()
